@@ -56,6 +56,11 @@ flowchart TD
 ~~~powershell
 git clone https://github.com/math-positive-function/clash-ip-checker-plus.git
 cd clash-ip-checker-plus
+~~~
+
+无论下载 ZIP 还是 Git 克隆，都需要在解压后的项目目录打开 PowerShell，首次运行：
+
+~~~powershell
 python setup.py
 ~~~
 
@@ -69,7 +74,7 @@ python setup.py
 .\启动检测工具.cmd
 ~~~
 
-打开 **http://127.0.0.1:38627/**。保留终端窗口；按 Ctrl+C 或关闭终端退出。
+打开 [http://127.0.0.1:38627/](http://127.0.0.1:38627/)。保留终端窗口；按 Ctrl+C 或关闭终端退出。
 
 ### 4. 导入并检测
 
