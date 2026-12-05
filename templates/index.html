@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh" data-theme="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clash 节点检测器</title>
+    <link rel="stylesheet" href="/static/vendor/pico.min.css">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261206-filter-sort">
+    <!-- CodeMirror for YAML syntax highlighting -->
+    <link rel="stylesheet" href="/static/vendor/codemirror.min.css">
+    <link rel="stylesheet"
+        href="/static/vendor/material-darker.min.css">
+    <script src="/static/vendor/codemirror.min.js"></script>
+    <script src="/static/vendor/yaml.min.js"></script>
+    <script src="/static/vendor/javascript.min.js"></script>
+    <script defer src="/static/vendor/alpine.min.js"></script>
+</head>
+
+<body>
+    <main class="container" x-data="app()" x-init="init()">
+        <!-- Header -->
+        <header style="padding-bottom: 0; margin-bottom: 1rem;">
+            <h1 style="margin-bottom: 0.2rem; font-size: 2rem;">
+                ⚡ <span style="color: #10b981;">Clash</span> IP Checker
+            </h1>
+            <p style="font-size: 0.85rem; margin-bottom: 0.5rem; opacity: 0.7;">
+                粘贴 YAML 订阅 → 检测 IP 质量 → 编辑节点 → 导出
+            </p>
+        </header>
+
+        <!-- Input Section (6:4 ratio) -->
+        <div class="grid input-grid">
+            <!-- YAML Input (60%) -->
+            <div class="yaml-column">
+                <label>粘贴 YAML，或选择文件 <input type="file" accept=".yaml,.yml,.txt" @change="readYamlFile"></label>
+                <div id="yaml-editor" class="yaml-editor"></div>
+            </div>
+
+            <!-- Config Panel -->
+            <div>
+
+                <div class="config-panel">
+                    <!-- 核心配置 -->
+                    <fieldset>
+                        <legend>核心配置</legend>
+                        <label>检测方式
+                            <select x-model="config.execution_mode" :disabled="isRunning">
+                                <option value="parallel">多节点并发（临时检测内核）</option>
+                                <option value="serial">兼容串行（控制当前 Clash）</option>
+                            </select>
+                        </label>
+                        <label x-show="config.execution_mode === 'parallel'">节点并发数
+                            <input type="number" min="1" max="8" step="1" x-model.number="config.concurrency" :disabled="isRunning">
+                            <small>同时检测多个节点；任务结束后关闭临时内核及端口。</small>
+                        </label>
+                        <label style="margin-bottom: 0.5rem;">
+                            <input type="checkbox" x-model="config.fast_mode">
+                            极速模式（接口检测）
+                        </label>
+                        <small class="source-help">勾选：直接通过接口检测，统一 IPv4，不读取 Bot 占比。不勾选：用本机浏览器打开 IPPure 网页，读取页面显示的风险、属性和 ASN Bot 占比（仅支持兼容串行）。本轮所有节点使用相同规则，单点重测不能临时更换规则。</small>
+
+                        <small class="timeout-hint" x-text="timeoutDescription"></small>
+                        <!-- Fast Mode Sub-options -->
+                        <div x-show="config.fast_mode" x-transition
+                            style="margin-bottom: 1.5rem; padding-left: 1.5rem; border-left: 2px solid rgba(255,255,255,0.1);">
+                            <label style="margin-bottom: 0.5rem; font-size: 0.9em;">
+                                优先数据源
+                                <select x-model="config.source" style="margin-top: 0.2rem; padding: 0.4rem;">
+                                    <option value="ping0">Ping0（IPv4，含共享人数）</option>
+                                    <option value="ippure">IPPure（IPv4 风险评分）</option>
+                                </select>
+                            </label>
+                            <label style="font-size: 0.9em;">
+                                <input type="checkbox" x-model="config.fallback">
+                                同时查询另一个数据源（作为备用）
+                            </label>
+                            <small class="source-help" x-text="fallbackDescription"></small>
+                        </div>
+                        <label x-show="config.execution_mode === 'serial'">
+                            Clash API 地址 （Clash-设置-外部控制查看）
+                            <input type="text" x-model="config.clash_api_url" placeholder="http://127.0.0.1:9097">
+                        </label>
+                        <label x-show="config.execution_mode === 'serial'">
+                            Clash API 密钥（兼容串行必填）
+                            <input type="password" x-model="config.clash_api_secret" :required="config.execution_mode === 'serial'" placeholder="填写 Clash 设置 → 外部控制中的密钥">
+                        </label>
+                    </fieldset>
+
+                    <!-- 可选配置 (默认折叠) -->
+                    <details class="config-details" style="margin-top: -0.5rem;">
+                        <summary>可选配置</summary>
+
+                        <label x-show="config.execution_mode === 'parallel'">Mihomo 内核路径
+                            <input type="text" x-model="config.mihomo_path" placeholder="自动查找本机 Clash Verge 内核，可留空">
+                        </label>
+                        <label>
+                            输出文件后缀
+                            <input type="text" x-model="config.output_suffix" placeholder="_checked">
+                        </label>
+                        <label x-show="config.execution_mode === 'serial'">
+                            代理组名称 (用于切换节点)
+                            <input type="text" x-model="config.selector_name" placeholder="GLOBAL">
+                        </label>
+                        <!-- 仅非极速模式显示 -->
+                        <label x-show="!config.fast_mode" x-transition>
+                            <input type="checkbox" x-model="config.headless">
+                            隐藏浏览器窗口
+                        </label>
+
+                        <label
+                            style="margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed rgba(255,255,255,0.1);">
+                            跳过关键词 (逗号分隔)
+                            <small
+                                style="display: block; color: var(--text-muted); margin-bottom: 0.5rem;">包含以下词的节点将被跳过</small>
+                            <input type="text" x-model="config.skip_keywords_str"
+                                placeholder="剩余,重置,到期,有效期,官网,网址,更新,公告,建议">
+                        </label>
+                    </details>
+
+
+
+
+                    <div class="button-group">
+                        <button @click="startCheck" :disabled="!runtimeReady || runtimeNeedsRestart || isRunning || isStarting || isRechecking || !yamlContent.trim()" :aria-busy="isRunning || isStarting">
+                            <span x-show="!isRunning && !isStarting">🚀 开始检测</span>
+                            <span x-show="isStarting">准备新一轮检测…</span>
+                            <span x-show="isRunning">检测中...</span>
+                        </button>
+                        <button @click="stopCheck" x-show="isRunning" class="secondary">
+                            ⏹ 停止
+                        </button>
+                    </div>
+                    <button class="outline secondary" @click="exitApp" :disabled="isRunning">退出程序</button>
+                    <small x-show="error" x-text="error" class="error-text"
+                        style="display: block; text-align: center; margin-top: 0.5rem; transition: all 0.3s ease;"></small>
+                </div>
+            </div>
+        </div>
+
+
+
+        <!-- Results Table -->
+        <p x-show="runtimeNeedsRestart" class="runtime-notice">更新后请关闭当前终端，重新双击“启动检测工具.cmd”生效。</p>
+        <section x-show="nodes.length > 0" class="results-section">
+            <div class="results-header">
+                <h3>检测结果 (<span x-text="nodes.length"></span>)</h3>
+
+                <!-- Compact Progress -->
+                <div x-show="showProgress"
+                    style="flex: 1; margin: 0 1.5rem; display: flex; flex-direction: column; justify-content: center; min-width: 200px;">
+                    <progress :value="progress" :max="total"
+                        style="width: 100%; height: 6px; margin-bottom: 2px;"></progress>
+                    <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: #888;">
+                        <span x-text="currentNode"
+                            style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px;"></span>
+                        <span x-text="`${progress}/${total}`"></span>
+                    </div>
+                </div>
+
+                <div class="results-actions"><button class="small secondary" @click="exportScript" :disabled="selected.length===0 || isRunning">导出离线扩展 JS</button>
+
+                    <button class="small" @click="exportYaml" :disabled="selected.length === 0">
+                        📥 导出选中 (<span x-text="selected.length"></span>)
+                    </button>
+                </div>
+            </div>
+
+            <div class="result-summary">
+                <div class="result-tabs" role="group" aria-label="按检测结果分组">
+                    <button class="small outline" :class="{active: resultFilter === 'all'}" @click="resultFilter = 'all'" :aria-pressed="resultFilter === 'all'">全部 <span x-text="statistics.total"></span></button>
+                    <button class="small outline success-tab" :class="{active: resultFilter === 'success'}" @click="resultFilter = 'success'" :aria-pressed="resultFilter === 'success'">成功 <span x-text="statistics.success"></span></button>
+                    <button class="small outline success-tab" :class="{active: resultFilter === 'lowRisk'}" @click="resultFilter = 'lowRisk'" :aria-pressed="resultFilter === 'lowRisk'"><span x-text="`低风险 <${lowRiskThreshold}%`"></span> <span x-text="statistics.lowRisk"></span></button>
+                    <button class="small outline failure-tab" :class="{active: resultFilter === 'failed'}" @click="resultFilter = 'failed'" :aria-pressed="resultFilter === 'failed'">失败 <span x-text="statistics.failed"></span></button>
+                </div>
+                <p class="outcome-counts">检测中 <b x-text="statistics.checking"></b> · 未检测 <b x-text="statistics.pending"></b> · 已完成成功率 <b x-text="statistics.successRate"></b></p>
+                <div class="result-controls">
+                    <label>风控低于（%）<input type="number" min="0" max="100" step="any" x-model.number="riskFilterMax" placeholder="留空显示全部"></label>
+                    <label>风控排序<select x-model="riskSort"><option value="original">原本顺序</option><option value="asc">升序（低 → 高）</option><option value="desc">降序（高 → 低）</option></select></label>
+                    <button class="small secondary" @click="riskFilterMax = ''" :disabled="riskFilterValue === null">清除筛选</button>
+                    <span class="visible-count" x-text="`当前显示 ${filteredNodes.length} / ${nodes.length} 个节点`"></span>
+                    <small class="filter-error" x-show="riskFilterInvalid">筛选值请输入 0～100 之间的数字。</small>
+                </div>
+                <small>导出分为低风险和日常两组，阈值可在导出窗口修改；日常包含失败及未检测节点。筛选只改变显示，导出包含全部已选节点。名称首球表示风控；第二球为估算共享人数（Ping0）或 ASN Bot（网页），IPPure 接口只有首球。</small>
+                <button class="small secondary" @click="selectOnlyVisible" :disabled="!filteredNodes.length">仅选当前显示</button>
+            </div>
+
+            <table role="grid">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" @change="toggleAll" :checked="allVisibleSelected"></th>
+                        <th>节点名</th>
+                        <th>IP</th>
+                        <th :aria-sort="riskSort === 'asc' ? 'ascending' : riskSort === 'desc' ? 'descending' : 'none'">风控 <span x-show="riskSort !== 'original'" x-text="riskSort === 'asc' ? '↑' : '↓'"></span></th>
+                        <th x-show="config.fast_mode">共享</th>
+                        <th x-show="!config.fast_mode" title="IPPure 页面的 ASN 人机流量统计，不是单个 IP 的共享人数">ASN Bot</th>
+                        <th>类型</th>
+                        <th>数据源</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <template x-for="node in filteredNodes" :key="node.id">
+                        <tr :class="{'degraded': (node.status || '').includes('备用')}">
+                            <td>
+                                <input type="checkbox" :value="node.id" x-model="selected">
+                            </td>
+                            <td>
+                                <span x-show="editingId !== node.id" x-text="node.name" @dblclick="startEdit(node)"
+                                    class="editable"></span>
+                                <details x-show="node.error" class="node-error">
+                                    <summary x-text="nodeErrorSummary(node)"></summary>
+                                    <pre x-text="node.error"></pre>
+                                </details>
+                                <input x-show="editingId === node.id" x-model="editValue" @blur="saveEdit(node)"
+                                    @keyup.enter="saveEdit(node)" @keyup.escape="cancelEdit" class="inline-edit">
+                            </td>
+                            <td><span x-text="node.ip"></span><small class="ip-version" x-show="ipVersion(node.ip)" x-text="ipVersion(node.ip)"></small></td>
+                            <td><span :class="getRiskClass(node.risk)" x-text="node.risk"></span></td>
+                            <td x-show="config.fast_mode" :title="node.source === 'ippure' ? 'IPPure 不提供共享人数，N/A 属于正常结果' : ''"><span :class="getSharedClass(node.shared)"
+                                    x-text="node.shared || 'N/A'"></span></td>
+                            <td x-show="!config.fast_mode"><span :class="getRiskClass(node.bot)"
+                                    x-text="node.bot || 'N/A'"></span></td>
+                            <td x-text="`${node.type || '未检测'}|${node.native || '未检测'}`"></td>
+                            <td>
+                                <span
+                                    :class="{'source-ping0': node.source === 'ping0', 'source-ippure': node.source === 'ippure'}"
+                                    x-text="node.source"></span>
+                            </td>
+                            <td>
+                                <button class="small outline" @click="startEdit(node)">✏️</button>
+                                <button class="small outline secondary" @click="recheckNode(node)"
+                                    :disabled="!runtimeReady || runtimeNeedsRestart || isRunning || isRechecking" title="重新检测此节点">
+                                    <span x-show="!isRechecking || editingId === node.id">🔄</span>
+                                    <span x-show="isRechecking && editingId !== node.id" style="opacity:0.5">⏳</span>
+                                </button>
+                                <button class="small outline danger" @click="deleteNode(node)">🗑️</button>
+                            </td>
+                        </tr>
+                    </template>
+                    <tr x-show="filteredNodes.length === 0"><td colspan="9" class="empty-results">本组暂无节点</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <!-- Export Modal -->
+        <dialog x-ref="exportModal">
+            <article>
+                <header>
+                    <button aria-label="Close" class="close" @click="$refs.exportModal.close()"></button>
+                    <h3 x-text="exportKind==='script'?'导出离线扩展 JS':'导出 YAML'"></h3>
+                </header>
+                <!-- CodeMirror container for syntax highlighting -->
+                <label>配置名称<input type="text" x-model="exportProfileName" maxlength="80" placeholder="节点检测结果"></label>
+                <label>低风险分组阈值（风控 %）<input type="number" min="0" max="100" step="any" x-model.number="exportThreshold" @input.debounce.250ms="refreshExport"></label>
+                <small x-text="groupThreshold === null ? '请输入 0～100 之间的数字。' : `低风险：有效评分 <${groupThreshold}%；日常：评分 ≥${groupThreshold}%、失败及未检测。修改阈值自动更新预览。`"></small>
+                <small x-show="exportKind==='yaml'">点击“导入Clash”添加本次检测快照；关闭检测程序后节点仍可用，刷新本地订阅需启动程序。下载 YAML 可导入 Clash 本地配置。</small>
+                <small x-show="exportKind==='script'">JS 追加到原订阅扩展脚本末尾，可关闭检测程序并继续更新原订阅。失败及新增节点保留原名，归入日常组。</small>
+                <p x-show="isExporting">正在生成…</p><p class="error-message" x-show="exportError" x-text="exportError"></p>
+                <div id="export-editor" style="margin-bottom: 1rem;"></div>
+                <footer>
+                    <div class="export-actions">
+                        <button class="small secondary" @click="downloadYaml" :disabled="!exportReady" x-text="exportKind==='yaml'?'💾 下载 YAML（离线）':'💾 下载离线 JS'"></button>
+                        <button class="small secondary" @click="copyYaml" :disabled="!exportReady">📋 复制</button>
+                        <button x-show="exportKind==='yaml'" class="export-main" @click="importToClash" :disabled="!exportReady">导入Clash</button>
+                    </div>
+                </footer>
+            </article>
+        </dialog>
+    </main>
+
+    <script src="/static/js/app.js?v=20261206-filter-sort"></script>
+</body>
+
+</html>
