@@ -108,7 +108,7 @@ function app() {
                 const response = await fetch('/health');
                 if (!response.ok) return;
                 this.runtimeInfo = await response.json();
-                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261206-defaults';
+                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261206-export-dns-browser';
                 this.runtimeReady = true;
             } catch (error) { console.error('Could not read runtime settings', error); }
         },
@@ -597,9 +597,11 @@ function app() {
             this.exportKind = kind;
             this.isExporting = true;
             if (open) this.$refs.exportModal.showModal();
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 20000);
             try {
                 const response = await fetch(kind === 'script' ? '/api/export-script' : '/api/export', {
-                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    method: 'POST', headers: {'Content-Type': 'application/json'}, signal: controller.signal,
                     body: JSON.stringify({node_ids: this.selected, profile_name: this.exportDisplayName, risk_threshold: threshold})
                 });
                 const data = await response.json();
@@ -617,8 +619,10 @@ function app() {
                     setTimeout(() => this.exportEditor.refresh(), 50);
                 });
             } catch (error) {
-                if (revision === this.exportRevision) this.exportError = error.message;
+                if (revision === this.exportRevision) this.exportError = error.name === 'AbortError'
+                    ? '导出超过 20 秒，请确认检测服务已启动后重试。' : error.message;
             } finally {
+                clearTimeout(timer);
                 if (revision === this.exportRevision) this.isExporting = false;
             }
         },

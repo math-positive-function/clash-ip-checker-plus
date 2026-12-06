@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
 from curl_cffi.requests import AsyncSession
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -61,9 +61,19 @@ class BatchChecks(unittest.IsolatedAsyncioTestCase):
                 server=await asyncio.start_server(lambda r,w,n=label:upstream(r,w,n),'127.0.0.1',0)
                 servers.append(server)
                 proxies.append({'name':f'Node{label}','type':'http','server':'127.0.0.1','port':server.sockets[0].getsockname()[1]})
-            runtime=ParallelRuntime({'proxies':proxies},proxies,{'concurrency':2,'mihomo_path':core})
+            dns={'proxy-server-nameserver':['https://dns.alidns.com/dns-query'],
+                 'nameserver':['119.29.29.29'],'listen':':53','enhanced-mode':'fake-ip'}
+            document={'proxies':proxies,'dns':dns}
+            runtime=ParallelRuntime(document,proxies,{'concurrency':2,'mihomo_path':core})
             ports=[]
             async with runtime:
+                import yaml
+                generated=yaml.safe_load((Path(runtime.workdir.name)/'config.yaml').read_text(encoding='utf-8'))
+                self.assertEqual(generated['dns']['proxy-server-nameserver'],dns['proxy-server-nameserver'])
+                self.assertEqual(generated['dns']['nameserver'],dns['nameserver'])
+                self.assertEqual(generated['dns']['listen'],'')
+                self.assertEqual(generated['dns']['enhanced-mode'],'redir-host')
+                self.assertEqual(document['dns']['listen'],':53')
                 ports=[runtime.api_port]+[w['port'] for w in runtime.workers]
                 # Selections are made before overlapping requests; changing one cannot alter the other.
                 for worker,proxy in zip(runtime.workers,proxies):await runtime.select(worker,proxy['name'])
@@ -83,6 +93,47 @@ class BatchChecks(unittest.IsolatedAsyncioTestCase):
             if runtime:await runtime.close()
             for server in servers:server.close();await server.wait_closed()
 
+    async def test_browser_workers_keep_bot_results_isolated_and_close(self):
+        entered=[];both=asyncio.Event();checkers=[]
+        class Runtime:
+            def __init__(self,*args):
+                self.workers=[{'id':0,'proxy_url':'first'},{'id':1,'proxy_url':'second'}]
+                self.controller=SimpleNamespace(resolve_ipv4=None)
+            async def __aenter__(self):return self
+            async def __aexit__(self,*args):pass
+            async def select(self,worker,name):worker['name']=name
+        class Checker:
+            def __init__(self,**kwargs):
+                self.start=AsyncMock();self.stop=AsyncMock();checkers.append(self)
+            async def check_fast(self,*args):raise AssertionError('browser mode called API')
+            async def check_browser(self,proxy):
+                entered.append(proxy)
+                if len(entered)==2:both.set()
+                await asyncio.wait_for(both.wait(),1)
+                return {'ip':proxy,'bot_score':'12%' if proxy=='first' else '34%',
+                        'source':'ippure','pure_score':'10%'}
+        proxies=[{'name':'A'},{'name':'B'}]
+        state=SimpleNamespace(original_yaml={'proxies':proxies},is_running=True,nodes=[{},{}],progress=0,events=[],active_runtime=None)
+        with patch('core.parallel_batch.ParallelRuntime',Runtime),patch('core.parallel_batch.IPChecker',Checker):
+            await run_parallel(state,proxies,{'fast_mode':False,'source':'ping0'})
+        self.assertEqual([row['bot'] for row in state.nodes],['12%','34%'])
+        self.assertEqual([row['status'] for row in state.nodes],['✅','✅'])
+        for checker in checkers:
+            checker.start.assert_awaited_once();checker.stop.assert_awaited_once()
+
+    async def test_browser_start_failure_aborts_and_cleans_workers(self):
+        from core.sources.browser import BrowserUnavailableError
+        checker=SimpleNamespace(start=AsyncMock(side_effect=BrowserUnavailableError('missing browser')),stop=AsyncMock())
+        runtime=SimpleNamespace(workers=[{'id':0,'proxy_url':'first'}],controller=SimpleNamespace(resolve_ipv4=None))
+        context=AsyncMock();context.__aenter__.return_value=runtime
+        state=SimpleNamespace(original_yaml={},is_running=True,nodes=[{'status':'pending'}],progress=0,events=[],active_runtime=None)
+        with patch('core.parallel_batch.ParallelRuntime',return_value=context),patch('core.parallel_batch.IPChecker',return_value=checker):
+            await run_parallel(state,[{'name':'A'}],{'fast_mode':False})
+        checker.stop.assert_awaited_once()
+        self.assertEqual(state.progress,0)
+        self.assertEqual(state.nodes[0]['status'],'pending')
+        self.assertTrue(any(event.get('error')=='missing browser' for event in state.events))
+
     async def test_batch_fills_results_by_original_id_not_completion_order(self):
         entered=[];both=asyncio.Event();closed=[]
         class Runtime:
@@ -94,6 +145,7 @@ class BatchChecks(unittest.IsolatedAsyncioTestCase):
             async def select(self,worker,name):worker['name']=name
         class Checker:
             def __init__(self,**kwargs):pass
+            async def stop(self):pass
             async def check_fast(self,url,*args):
                 entered.append(url)
                 if len(entered)==2:both.set()

@@ -116,17 +116,20 @@ class ParallelRuntime:
                 groups.append({'name':selector,'type':'select','proxies':names})
                 listeners.append({'name':selector,'type':'http','listen':'127.0.0.1','port':port,'proxy':selector})
                 self.workers.append({'id':index,'selector':selector,'port':port,'proxy_url':f'http://127.0.0.1:{port}'})
+            # Node domains can require the subscription's private DNS resolvers.
+            # Keep its resolution policy while disabling the local DNS listener
+            # and fake IP allocation in this temporary core.
+            dns = copy.deepcopy(self.document.get('dns') or {})
+            dns.update({'enable':True,'listen':'','enhanced-mode':'redir-host',
+                        'ipv6':False,'respect-rules':False})
+            dns.setdefault('default-nameserver',['223.5.5.5','119.29.29.29'])
+            dns.setdefault('nameserver',['223.5.5.5','119.29.29.29'])
+            dns.setdefault('proxy-server-nameserver',dns['nameserver'])
             core_config = {
                 'mode':'rule', 'log-level':'warning', 'allow-lan':False, 'ipv6':True,
                 'external-controller':f'127.0.0.1:{self.api_port}', 'secret':self.secret,
                 'profile':{'store-selected':False}, 'tun':{'enable':False},
-                'dns':{
-                    'enable':True,'listen':'','enhanced-mode':'redir-host', 'ipv6':False,
-                    'respect-rules':False,
-                    'default-nameserver':['223.5.5.5','119.29.29.29'],
-                    'nameserver':['223.5.5.5','119.29.29.29'],
-                    'proxy-server-nameserver':['223.5.5.5','119.29.29.29'],
-                },
+                'dns':dns,
                 'proxies':copy.deepcopy(self.document['proxies']),
                 'proxy-groups':groups, 'listeners':listeners, 'rules':['MATCH,REJECT'],
                 'hosts':copy.deepcopy(self.document.get('hosts',{})),
@@ -137,7 +140,8 @@ class ParallelRuntime:
             for sock in sockets:sock.close()
         # Child inherits the foreground launcher's Windows Job. No detached service.
         kwargs = {'creationflags':0x08000000} if os.name=='nt' else {}
-        # Uvicorn uses a selector loop on Windows, which cannot create asyncio subprocesses.
+        # Popen works with either Windows event loop; single-process Uvicorn also
+        # provides the Proactor loop needed by Playwright browser workers.
         self.process = subprocess.Popen(
             [self.executable,'-d',self.workdir.name,'-f',str(path)],
             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,**kwargs)

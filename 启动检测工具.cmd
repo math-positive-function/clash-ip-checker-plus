@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal
+set "PATH=D:\clash;%PATH%"
 cd /d "%~dp0"
 title Clash IP Checker
 if not exist ".runtime\Scripts\python.exe" (

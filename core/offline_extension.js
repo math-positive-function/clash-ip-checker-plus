@@ -96,7 +96,13 @@ var main;
         var primary = c["proxy-groups"].find(function (g) { return g.type === "select" && Array.isArray(g.proxies); });
         if (primary) primary.proxies = primary.proxies.concat(groupNames);
         c["proxy-groups"] = groups.map(function (g) {
-            return {name: g[1], type: "select", proxies: buckets[g[0]].length ? buckets[g[0]] : ["REJECT"]};
+            var group = {name: g[1], type: "select", proxies: buckets[g[0]].length ? buckets[g[0]] : ["REJECT"]};
+            if (g[0] === "daily") {
+                group.type = "url-test";
+                group.url = "https://www.gstatic.com/generate_204";
+                group.interval = 300;
+            }
+            return group;
         }).concat(c["proxy-groups"]);
         return c;
     };

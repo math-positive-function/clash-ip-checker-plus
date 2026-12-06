@@ -58,7 +58,7 @@
                             <input type="checkbox" x-model="config.fast_mode">
                             极速模式（接口检测）
                         </label>
-                        <small class="source-help">勾选：直接通过接口检测，统一 IPv4，不读取 Bot 占比。不勾选：用本机浏览器打开 IPPure 网页，读取页面显示的风险、属性和 ASN Bot 占比（仅支持兼容串行）。本轮所有节点使用相同规则，单点重测不能临时更换规则。</small>
+                        <small class="source-help">勾选：直接通过接口检测，统一 IPv4，不读取 Bot 占比。不勾选：用本机浏览器打开 IPPure 网页，读取页面显示的风险、属性和 ASN Bot 占比；支持多节点并发，每个工作线程使用独立代理。浏览器检测更占内存，可降低并发数。本轮所有节点使用相同规则，单点重测不能临时更换规则。</small>
 
                         <small class="timeout-hint" x-text="timeoutDescription"></small>
                         <!-- Fast Mode Sub-options -->
@@ -269,7 +269,7 @@
         </dialog>
     </main>
 
-    <script src="/static/js/app.js?v=20261206-filter-sort"></script>
+    <script src="/static/js/app.js?v=20261206-export-dns-browser"></script>
 </body>
 
 </html>

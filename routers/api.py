@@ -240,8 +240,6 @@ async def start_check(request: StartRequest):
         if not proxies:
             raise HTTPException(400, "过滤提示节点后没有可检测节点")
         if request.config.get("execution_mode", "parallel") == "parallel":
-            if not request.config.get("fast_mode", True):
-                raise HTTPException(400, "多节点并发使用极速检测；浏览器模式请选择兼容串行")
             try:
                 ParallelRuntime(data, proxies, request.config)
             except ValueError as error:
@@ -484,7 +482,7 @@ async def recheck_node(node_id: int, request: RecheckRequest):
 
 
 @router.post("/export")
-async def export_yaml(request: ExportRequest):
+def export_yaml(request: ExportRequest):
     """Export selected nodes as YAML"""
     selected_nodes = [n for n in state.nodes if n["id"] in request.node_ids]
     
@@ -496,7 +494,10 @@ async def export_yaml(request: ExportRequest):
     
     # Generate YAML
     stream = io.StringIO()
-    yaml.dump(export_data, stream)
+    # FastAPI runs this synchronous route in its thread pool. Use an independent
+    # serializer so concurrent exports never share the stateful YAML emitter.
+    serializer = YAML()
+    serializer.dump(export_data, stream)
     yaml_content = stream.getvalue()
     
     # Save to file system for URL access

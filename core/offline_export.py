@@ -94,7 +94,9 @@ def profile_name(value):
 
 def checked_config(document,nodes,threshold=DEFAULT_RISK_THRESHOLD):
     """Export labelled nodes and the same risk groups as the offline extension."""
-    config=copy.deepcopy(document)
+    # ruamel's comment tokens retain parser buffers. Deepcopying a large annotated
+    # subscription can take minutes; generated exports only need configuration data.
+    config=json.loads(json.dumps(document,ensure_ascii=False))
     definitions=group_definitions(threshold)
     nodes=[{**node,'name':node['name'] if score_of(node) is not None else node['original_name']} for node in nodes]
     names={node['original_name']:node['name'] for node in nodes}
@@ -111,7 +113,7 @@ def checked_config(document,nodes,threshold=DEFAULT_RISK_THRESHOLD):
         return names.get(name,aliases.get(name,name))
     config['proxies']=[]
     for node in nodes:
-        proxy=copy.deepcopy(node['proxy_config']);proxy['name']=node['name']
+        proxy=json.loads(json.dumps(node['proxy_config'],ensure_ascii=False));proxy['name']=node['name']
         if proxy.get('dialer-proxy'):proxy['dialer-proxy']=reference(proxy['dialer-proxy'])
         config['proxies'].append(proxy)
     groups=[group for group in config.get('proxy-groups',[]) if group['name'] not in removed]
@@ -145,7 +147,13 @@ def checked_config(document,nodes,threshold=DEFAULT_RISK_THRESHOLD):
         buckets[bucket(node,threshold)].append(node['name'])
     primary=next((group for group in groups if group.get('type')=='select' and isinstance(group.get('proxies'),list)),None)
     if primary:primary['proxies'].extend(group_names)
-    config['proxy-groups']=[{'name':name,'type':'select','proxies':buckets[key] or ['REJECT']} for key,name in definitions]+groups
+    generated_groups=[]
+    for key,name in definitions:
+        group={'name':name,'type':'select','proxies':buckets[key] or ['REJECT']}
+        if key=='daily':
+            group.update({'type':'url-test','url':'https://www.gstatic.com/generate_204','interval':300})
+        generated_groups.append(group)
+    config['proxy-groups']=generated_groups+groups
     return config
 
 

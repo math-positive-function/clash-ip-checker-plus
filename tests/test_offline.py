@@ -28,10 +28,31 @@ def sample():
     return cfg,nodes
 
 class Exports(unittest.TestCase):
+    def test_annotated_subscription_exports_without_copying_parser_buffers(self):
+        from ruamel.yaml import YAML
+        original,nodes=sample()
+        for node in nodes:node['name']=node['original_name']
+        parser=YAML()
+        import io
+        stream=io.StringIO();parser.dump(original,stream)
+        annotated=parser.load('# Subscription header\n'+stream.getvalue())
+        # Exercise the same CommentedMap/Seq input produced by the web parser.
+        for node,proxy in zip(nodes,annotated['proxies']):node['proxy_config']=proxy
+        result=checked_config(annotated,nodes)
+        self.assertEqual(result['proxies'][0]['server'],original['proxies'][0]['server'])
+        self.assertEqual(result['rules'][-1],original['rules'][-1])
+        self.assertEqual(annotated['proxies'][0]['name'],original['proxies'][0]['name'])
+
     def test_yaml_has_two_threshold_groups_and_preserves_references(self):
         original,nodes=sample();snapshot=copy.deepcopy(original)
         for node in nodes:node['name']=node['original_name']+'【标签】'
         config=checked_config(original,nodes)
+        low,daily=config['proxy-groups'][:2]
+        self.assertEqual(low['type'],'select')
+        self.assertNotIn('url',low)
+        self.assertEqual(daily['type'],'url-test')
+        self.assertEqual(daily['url'],'https://www.gstatic.com/generate_204')
+        self.assertEqual(daily['interval'],300)
         groups={group['name']:group['proxies'] for group in config['proxy-groups']}
         self.assertEqual(groups[GROUPS[0][1]],[node['name'] for node in nodes[:3]])
         self.assertEqual(groups[GROUPS[1][1]],[nodes[3]['name'],nodes[4]['name'],nodes[5]['original_name']])
@@ -44,6 +65,18 @@ class Exports(unittest.TestCase):
         again=checked_config(config,nodes)
         self.assertEqual(len(again['proxy-groups']),len(config['proxy-groups']))
         self.assertEqual(again,config)
+
+    def test_group_types_and_fallback_when_either_bucket_is_empty(self):
+        original,nodes=sample()
+        for score in (0,100):
+            with self.subTest(score=score):
+                for node in nodes:
+                    node.update(score=score,error='',name=node['original_name'])
+                low,daily=checked_config(original,nodes)['proxy-groups'][:2]
+                self.assertEqual(low['type'],'select')
+                self.assertEqual(daily['type'],'url-test')
+                empty=daily if score==0 else low
+                self.assertEqual(empty['proxies'],['REJECT'])
 
     def test_failed_and_missing_scores_keep_original_name_in_all_outputs(self):
         from core.parallel_batch import node_result

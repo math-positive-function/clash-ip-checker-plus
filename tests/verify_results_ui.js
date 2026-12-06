@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 class Stream { constructor(url){this.url=url;this.readyState=1;} close(){this.closed=true;this.readyState=2;} }
-const context=vm.createContext({console,URL,EventSource:Stream});
+const context=vm.createContext({console,URL,EventSource:Stream,AbortController,setTimeout,clearTimeout});
 vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),context);
 const make=()=>context.app();
 const row=(id,risk,status='✅')=>({id,risk,ip:'203.0.113.1',source:'ippure',status,error:''});
@@ -107,6 +107,9 @@ async function main(){
     generated.exportThreshold=10;assert.equal(generated.exportReady,false);
     const previousHref=context.window.location.href;generated.importToClash();assert.equal(context.window.location.href,previousHref);
     generated.exportThreshold='';await generated.refreshExport();assert(generated.exportError.includes('阈值'));assert.equal(generated.exportReady,false);
+    generated.exportThreshold=20;
+    context.fetch=async()=>{throw Object.assign(new Error('aborted'),{name:'AbortError'});};
+    await generated.refreshExport();assert.equal(generated.isExporting,false);assert(generated.exportError.includes('20 秒'));
     console.log('UI outcome groups, reset, late snapshot/SSE rejection, and new-run initialization passed.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
