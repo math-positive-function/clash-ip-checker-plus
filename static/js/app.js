@@ -108,7 +108,7 @@ function app() {
                 const response = await fetch('/health');
                 if (!response.ok) return;
                 this.runtimeInfo = await response.json();
-                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261206-export-dns-browser';
+                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261206-export-dns-browser-geodata';
                 this.runtimeReady = true;
             } catch (error) { console.error('Could not read runtime settings', error); }
         },

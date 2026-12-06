@@ -8,10 +8,36 @@ from unittest.mock import patch, AsyncMock
 from curl_cffi.requests import AsyncSession
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from core.parallel_runtime import ParallelRuntime, dependency_groups, worker_count, find_core
+from core.parallel_runtime import ParallelRuntime, dependency_groups, worker_count, find_core, runtime_dns
 from core.parallel_batch import run_parallel
 
 class RuntimeChecks(unittest.TestCase):
+    def test_dns_preserves_private_resolvers_without_geodata_dependencies(self):
+        import copy
+        document={'dns':{
+            'proxy-server-nameserver':['https://private.example/dns-query'],
+            'nameserver':['223.5.5.5','119.29.29.29'],
+            'fallback':['1.1.1.1','8.8.8.8'],
+            'fallback-filter':{'geoip':True,'geosite':['gfw'],'ipcidr':['240.0.0.0/4']},
+            'nameserver-policy':{'geosite:cn,private':['223.5.5.5'],'+.private.example':['119.29.29.29']},
+            'proxy-server-nameserver-policy':{'rule-set:private':['223.5.5.5'],'+.node.example':['119.29.29.29']},
+            'fake-ip-filter':['geosite:private'],'listen':':53',
+        }}
+        original=copy.deepcopy(document)
+        dns=runtime_dns(document)
+        self.assertEqual(dns['proxy-server-nameserver'],document['dns']['proxy-server-nameserver'])
+        self.assertEqual(dns['nameserver'],document['dns']['nameserver'])
+        self.assertEqual(dns['fallback'],document['dns']['fallback'])
+        self.assertEqual(set(dns['nameserver-policy']),{'+.private.example'})
+        self.assertEqual(set(dns['proxy-server-nameserver-policy']),{'+.node.example'})
+        self.assertFalse(dns['fallback-filter']['geoip'])
+        self.assertNotIn('geosite',dns['fallback-filter'])
+        self.assertNotIn('fake-ip-filter',dns)
+        self.assertEqual(document,original)
+
+    def test_default_fallback_filter_does_not_load_geoip(self):
+        self.assertFalse(runtime_dns({'dns':{'fallback':['1.1.1.1']}})['fallback-filter']['geoip'])
+
     def test_error_log_does_not_reuse_previous_nodes_failure(self):
         runtime=ParallelRuntime.__new__(ParallelRuntime)
         runtime.document={'proxies':[]};runtime.secret='test-secret'
@@ -35,6 +61,27 @@ class RuntimeChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'不存在'):dependency_groups(document)
 
 class BatchChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_real_core_starts_without_geodata_download(self):
+        try:core=find_core({})
+        except ValueError:self.skipTest('Mihomo not installed')
+        proxies=[{'name':'local-fixture','type':'http','server':'127.0.0.1','port':9}]
+        document={'proxies':proxies,'dns':{
+            'default-nameserver':['223.5.5.5','119.29.29.29'],
+            'nameserver':['223.5.5.5','119.29.29.29'],
+            'proxy-server-nameserver':['223.5.5.5','119.29.29.29'],
+            'fallback':['1.1.1.1','8.8.8.8'],
+            'fallback-filter':{'geoip':True,'geoip-code':'CN','geosite':['gfw'],'ipcidr':['240.0.0.0/4']},
+            'nameserver-policy':{'geosite:cn,private':['223.5.5.5']},
+            'enhanced-mode':'fake-ip','fake-ip-filter':['geosite:private'],
+        }}
+        runtime=ParallelRuntime(document,proxies,{'concurrency':1,'mihomo_path':core})
+        async with runtime:
+            folder=Path(runtime.workdir.name)
+            for name in ('GeoSite.dat','GeoIP.dat','geosite.dat','geoip.dat','country.mmdb'):
+                self.assertFalse((folder/name).exists(),name)
+            self.assertIsNone(runtime.process.poll())
+        self.assertIsNone(runtime.workdir)
+
     async def test_real_core_two_nodes_overlap_and_keep_independent_routes(self):
         """Two local CONNECT proxies serve distinct exits; neither relies on the Internet."""
         try:core=find_core({})

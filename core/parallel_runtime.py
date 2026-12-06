@@ -38,6 +38,37 @@ def find_core(config):
             return str(Path(candidate).resolve())
     raise ValueError('未找到 Mihomo 内核，请在可选配置中填写 Clash Verge 的 verge-mihomo.exe 路径')
 
+
+def runtime_dns(document):
+    """Preserve resolvers without loading routing databases in a fresh core."""
+    dns = copy.deepcopy(document.get('dns') or {})
+    dns.update({'enable':True,'listen':'','enhanced-mode':'redir-host',
+                'ipv6':False,'respect-rules':False})
+    dns.setdefault('default-nameserver',['223.5.5.5','119.29.29.29'])
+    dns.setdefault('nameserver',['223.5.5.5','119.29.29.29'])
+    dns.setdefault('proxy-server-nameserver',copy.deepcopy(dns['nameserver']))
+
+    def needs_database(value):
+        return any(part.strip().lower().startswith(('geosite:','geoip:','rule-set:'))
+                   for part in str(value).split(','))
+
+    for key in ('nameserver-policy','proxy-server-nameserver-policy'):
+        if isinstance(dns.get(key),dict):
+            dns[key] = {domain:servers for domain,servers in dns[key].items()
+                        if not needs_database(domain)}
+    # Mihomo's default GeoIP fallback filtering also needs country.mmdb.
+    filters = dns.get('fallback-filter') or {}
+    filters['geoip'] = False
+    filters.pop('geosite',None)
+    if isinstance(filters.get('domain'),list):
+        filters['domain'] = [domain for domain in filters['domain'] if not needs_database(domain)]
+    dns['fallback-filter'] = filters
+    # Fake-IP rules have no purpose in this temporary redir-host DNS resolver.
+    for key in ('fake-ip-filter','fake-ip-filter-mode','fake-ip-range','fake-ip-range6','fake-ip-ttl'):
+        dns.pop(key,None)
+    return dns
+
+
 def dependency_groups(document):
     """Load only groups referenced by node dialer chains, without starting health checks."""
     proxies = {p['name']: p for p in document.get('proxies', [])}
@@ -117,18 +148,12 @@ class ParallelRuntime:
                 listeners.append({'name':selector,'type':'http','listen':'127.0.0.1','port':port,'proxy':selector})
                 self.workers.append({'id':index,'selector':selector,'port':port,'proxy_url':f'http://127.0.0.1:{port}'})
             # Node domains can require the subscription's private DNS resolvers.
-            # Keep its resolution policy while disabling the local DNS listener
-            # and fake IP allocation in this temporary core.
-            dns = copy.deepcopy(self.document.get('dns') or {})
-            dns.update({'enable':True,'listen':'','enhanced-mode':'redir-host',
-                        'ipv6':False,'respect-rules':False})
-            dns.setdefault('default-nameserver',['223.5.5.5','119.29.29.29'])
-            dns.setdefault('nameserver',['223.5.5.5','119.29.29.29'])
-            dns.setdefault('proxy-server-nameserver',dns['nameserver'])
+            dns = runtime_dns(self.document)
             core_config = {
                 'mode':'rule', 'log-level':'warning', 'allow-lan':False, 'ipv6':True,
                 'external-controller':f'127.0.0.1:{self.api_port}', 'secret':self.secret,
                 'profile':{'store-selected':False}, 'tun':{'enable':False},
+                'geo-auto-update':False,
                 'dns':dns,
                 'proxies':copy.deepcopy(self.document['proxies']),
                 'proxy-groups':groups, 'listeners':listeners, 'rules':['MATCH,REJECT'],
