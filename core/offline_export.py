@@ -145,8 +145,14 @@ def checked_config(document,nodes,threshold=DEFAULT_RISK_THRESHOLD):
     buckets={key:[] for key,_ in definitions}
     for node in nodes:
         buckets[bucket(node,threshold)].append(node['name'])
-    primary=next((group for group in groups if group.get('type')=='select' and isinstance(group.get('proxies'),list)),None)
-    if primary:primary['proxies'].extend(group_names)
+    selectors=[group for group in groups if group.get('type')=='select' and isinstance(group.get('proxies'),list) and group['name']!='GLOBAL']
+    # GLOBAL may appear first in exported Clash configs, but rule mode bypasses it.
+    defaults=[parts[1].strip() for rule in config.get('rules',[]) if isinstance(rule,str)
+              for parts in [rule.split(',')] if len(parts)>1 and parts[0].strip().upper() in ('MATCH','FINAL')]
+    primary=next((group for target in defaults for group in selectors if group['name']==target),next(iter(selectors),None))
+    for group in groups:
+        if group is primary or (group['name']=='GLOBAL' and group.get('type')=='select' and isinstance(group.get('proxies'),list)):
+            group['proxies'].extend(group_names)
     generated_groups=[]
     for key,name in definitions:
         group={'name':name,'type':'select','proxies':buckets[key] or ['REJECT']}

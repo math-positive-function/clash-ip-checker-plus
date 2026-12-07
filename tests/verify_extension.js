@@ -32,6 +32,24 @@ for(const p of again.proxies)assert((p.name.match(/〖IPQ:/g)||[]).length<=1,"du
 if(mode==="groups")assert.equal(result.proxies[0].name,"节点0");
 else assert(result.proxies[0].name.includes("IPQ:0"));
 assert(result['proxy-groups'].at(-1).proxies[0].startsWith('节点0'));
+// GLOBAL and unrelated selectors can precede the selector actually used by rules.
+for (const defaultRule of ['MATCH,主选择','FINAL,主选择']) {
+    const routed=structuredClone(input);
+    routed['proxy-groups'].unshift(
+        {name:'GLOBAL',type:'select',proxies:['主选择']},
+        {name:'其他选择',type:'select',proxies:['节点0']}
+    );
+    routed.rules[routed.rules.length-1]=defaultRule;
+    const connected=context.main(routed,'测试订阅');
+    const riskGroups=connected['proxy-groups'].slice(0,2).map(g=>g.name);
+    for(const name of ['GLOBAL','主选择']) {
+        assert.equal(JSON.stringify(connected['proxy-groups'].find(g=>g.name===name).proxies.slice(-2)),JSON.stringify(riskGroups));
+    }
+    assert.equal(connected['proxy-groups'].find(g=>g.name==='其他选择').proxies.length,1);
+    assert.equal(connected.rules.at(-1),defaultRule);
+    const repeated=context.main(structuredClone(connected),'测试订阅');
+    assert.equal(JSON.stringify(repeated['proxy-groups']),JSON.stringify(connected['proxy-groups']));
+}
 if(mode==="groups") {
     const legacy=structuredClone(input);
     legacy["proxy-groups"].unshift({name:"⭐ IPPure · 纯净候选",type:"select",proxies:["节点0"]});

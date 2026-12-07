@@ -28,6 +28,26 @@ def sample():
     return cfg,nodes
 
 class Exports(unittest.TestCase):
+    def test_rule_entry_gets_risk_groups_even_when_global_is_first(self):
+        original,nodes=sample()
+        for node in nodes:node['name']=node['original_name']
+        original['proxy-groups'][:0]=[
+            {'name':'GLOBAL','type':'select','proxies':['主选择']},
+            {'name':'其他选择','type':'select','proxies':['节点0']},
+        ]
+        for default_rule in ('MATCH,主选择','FINAL,主选择'):
+            with self.subTest(default_rule=default_rule):
+                original['rules'][-1]=default_rule
+                result=checked_config(original,nodes,30)
+                groups={group['name']:group['proxies'] for group in result['proxy-groups']}
+                added=[group['name'] for group in result['proxy-groups'][:2]]
+                self.assertEqual(groups['主选择'][-2:],added)
+                self.assertEqual(groups['GLOBAL'][-2:],added)
+                self.assertEqual(groups['其他选择'],['节点0'])
+                self.assertEqual(groups['主选择'][0],'节点0')
+                self.assertEqual(result['rules'],original['rules'])
+                self.assertEqual(checked_config(result,nodes,30),result)
+
     def test_annotated_subscription_exports_without_copying_parser_buffers(self):
         from ruamel.yaml import YAML
         original,nodes=sample()

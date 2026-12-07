@@ -93,8 +93,21 @@ var main;
             remap(c, names);
             c.proxies.forEach(function (p) { if (names[p.name]) p.name = names[p.name]; });
         }
-        var primary = c["proxy-groups"].find(function (g) { return g.type === "select" && Array.isArray(g.proxies); });
-        if (primary) primary.proxies = primary.proxies.concat(groupNames);
+        var selectors = c["proxy-groups"].filter(function (g) { return g.type === "select" && Array.isArray(g.proxies) && g.name !== "GLOBAL"; });
+        var primary;
+        (c.rules || []).some(function (rule) {
+            if (typeof rule !== "string") return false;
+            var parts = rule.split(",");
+            if (parts.length < 2 || !/^(MATCH|FINAL)$/i.test(parts[0].trim())) return false;
+            primary = selectors.find(function (g) { return g.name === parts[1].trim(); });
+            return !!primary;
+        });
+        primary = primary || selectors[0];
+        c["proxy-groups"].forEach(function (g) {
+            if (g === primary || (g.name === "GLOBAL" && g.type === "select" && Array.isArray(g.proxies))) {
+                g.proxies = g.proxies.concat(groupNames);
+            }
+        });
         c["proxy-groups"] = groups.map(function (g) {
             var group = {name: g[1], type: "select", proxies: buckets[g[0]].length ? buckets[g[0]] : ["REJECT"]};
             if (g[0] === "daily") {
