@@ -16,10 +16,6 @@ function app() {
             clash_api_secret: '',
             // 可选配置
             source: 'ippure',
-            ipqs_key: '',
-            scamalytics_username: '',
-            scamalytics_key: '',
-            scamalytics_region: 'eu',
             fallback: true,
             output_suffix: '_checked',
             selector_name: 'GLOBAL',
@@ -44,7 +40,6 @@ function app() {
         total: 0,
         currentNode: '',
         nodes: [],
-        detailsNodeId: null,
         selected: [],
         error: '',
 
@@ -113,7 +108,7 @@ function app() {
                 const response = await fetch('/health');
                 if (!response.ok) return;
                 this.runtimeInfo = await response.json();
-                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261209-reputation-details-wide';
+                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261209-original-sources-wide';
                 this.runtimeReady = true;
             } catch (error) { console.error('Could not read runtime settings', error); }
         },
@@ -154,36 +149,6 @@ function app() {
 
         riskValue(node) {
             return this.resultGroup(node) === 'success' ? Number(String(node.score ?? node.risk).trim().replace(/%$/, '').trim()) : null;
-        },
-
-        riskDisplay(node) {
-            const score = this.riskValue(node);
-            return ['ipqs', 'scamalytics'].includes(node.source) && score !== null ? `${score}/100` : node.risk;
-        },
-
-        get riskUnit() {
-            const sources = ['ipqs', 'scamalytics'];
-            return this.nodes.some(node => sources.includes(node.source) || sources.some(source => source in (node.source_details || {}))) || (this.config.fast_mode && sources.includes(this.config.source)) ? '分' : '%';
-        },
-
-        get detailsNode() {
-            return this.nodes.find(node => node.id === this.detailsNodeId) || null;
-        },
-
-        showNodeDetails(node) {
-            this.detailsNodeId = node.id;
-            this.$refs.nodeDetailsModal.showModal();
-        },
-
-        sourceName(source) {
-            return {ippure: 'IPPure', ping0: 'Ping0', ipqs: 'IPQS', scamalytics: 'Scamalytics'}[source] || source;
-        },
-
-        get credentialError() {
-            if (!this.config.fast_mode) return '';
-            if (this.config.source === 'ipqs' && !String(this.config.ipqs_key || '').trim()) return 'IPQS 需要 API 密钥，请注册账号后在本页填写；仅网页登录不能授权本程序。';
-            if (this.config.source === 'scamalytics' && (!String(this.config.scamalytics_username || '').trim() || !String(this.config.scamalytics_key || '').trim())) return 'Scamalytics 需要 API 用户名和密钥，请在本页填写，并选择账户分配的 API 区域。';
-            return '';
         },
 
         get riskFilterValue() {
@@ -230,8 +195,6 @@ function app() {
             this.eventSource = null;
             this.taskId = null;
             this.nodes = [];
-            this.detailsNodeId = null;
-            if (this.$refs?.nodeDetailsModal?.open) this.$refs.nodeDetailsModal.close();
             this.selected = [];
             this.progress = 0;
             this.total = 0;
@@ -259,7 +222,7 @@ function app() {
         },
 
         get fallbackDescription() {
-            const primary = this.sourceName(this.config.source);
+            const primary = this.config.source === 'ippure' ? 'IPPure' : 'Ping0';
             const secondary = this.config.source === 'ippure' ? 'Ping0' : 'IPPure';
             return this.config.fallback
                 ? `所有节点同时查询 ${primary} 和 ${secondary}；优先采用 ${primary}，它失败时才采用 ${secondary}。两家分数不合并；统一数据源对比时请关闭备用。`
@@ -285,7 +248,7 @@ function app() {
                 const record = this.nodes.find(node => Object.keys(node.source_details || {}).length);
                 if (record && !data.policy) {
                     const sources = Object.keys(record.source_details);
-                    if (['ping0', 'ippure', 'ipqs', 'scamalytics'].includes(sources[0])) this.config.source = sources[0];
+                    if (sources[0] === 'ping0' || sources[0] === 'ippure') this.config.source = sources[0];
                     this.config.fallback = sources.length > 1;
                 }
                 if (this.isRunning) this.connectSSE();
@@ -321,10 +284,6 @@ function app() {
                 return;
             }
             if (this.isRunning || this.isStarting || this.isRechecking) return;
-            if (this.credentialError) {
-                this.error = this.credentialError;
-                return;
-            }
             if (this.config.execution_mode === 'serial' && !String(this.config.clash_api_secret || '').trim()) {
                 this.error = '兼容串行必须填写 Clash API 密钥，请在 Clash「设置 → 外部控制」查看';
                 return;

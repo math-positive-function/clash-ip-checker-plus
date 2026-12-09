@@ -17,7 +17,6 @@ from core.selection_check import filter_nodes, validate_selection
 from core.parallel_runtime import ParallelRuntime
 from core.parallel_batch import run_parallel, recheck_parallel, node_result
 from core.sources.browser import BrowserUnavailableError
-from core.sources.reputation import API_SOURCES, configuration_error
 from typing import Dict, List, Any, Optional
 from core.result_summary import result_group, summarize, measurement_policy
 
@@ -71,7 +70,6 @@ async def _run_serial_check(proxies: List[Dict], config: Dict):
         else:
             state.checker.ippure.resolver=controller.resolve_ipv4
             state.checker.ping0.resolver=controller.resolve_ipv4
-            if source in API_SOURCES:state.checker.configure_reputation(config,controller.resolve_ipv4)
         # Set Global mode for testing
         previous_mode = await controller.get_mode()
         previous_proxies = await controller.get_proxies() or {}
@@ -143,8 +141,6 @@ async def _run_serial_check(proxies: List[Dict], config: Dict):
                     "ip": result.get("ip", "❓"),
                     "risk": result.get("pure_score", "❓"),
                     "error": result.get("error") or "",
-                    "warning": result.get("warning") or "",
-                    "report_details": result.get("report_details", []),
                     "checked_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                     "bot": result.get("bot_score", "N/A"),  # For non-fast mode
                     "shared": result.get("shared_users", "N/A"),  # For fast mode
@@ -232,9 +228,8 @@ async def start_check(request: StartRequest):
     """Start node checking task"""
     if state.is_running or (state.task and not state.task.done()):
         raise HTTPException(status_code=409, detail="任务正在运行中")
-    error = configuration_error(request.config)
-    if error:
-        raise HTTPException(400, error)
+    if request.config.get('fast_mode', True) and request.config.get('source', 'ippure') not in ('ping0', 'ippure'):
+        raise HTTPException(400, '当前仅支持 Ping0 和 IPPure，请刷新页面后重新选择检测源')
     
     try:
         data = yaml.load(request.yaml_content)
@@ -423,7 +418,6 @@ async def recheck_node(node_id: int, request: RecheckRequest):
         else:
             state.checker.ippure.resolver=controller.resolve_ipv4
             state.checker.ping0.resolver=controller.resolve_ipv4
-            if source in API_SOURCES:state.checker.configure_reputation(config,controller.resolve_ipv4)
         previous_mode = await controller.get_mode()
         previous_proxies = await controller.get_proxies() or {}
         previous_selected = previous_proxies.get(selector, {}).get("now")
@@ -455,8 +449,6 @@ async def recheck_node(node_id: int, request: RecheckRequest):
             "ip": result.get("ip", "❓"),
             "risk": result.get("pure_score", "❓"),
                 "error": result.get("error") or "",
-                 "warning": result.get("warning") or "",
-                 "report_details": result.get("report_details", []),
                 "checked_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
             "bot": result.get("bot_score", "N/A"),
             "shared": result.get("shared_users", "N/A"),

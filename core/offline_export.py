@@ -13,12 +13,9 @@ def risk_threshold(value):
         raise ValueError('分组阈值必须是 0～100 之间的数字')
     return float(value)
 
-def group_definitions(threshold=DEFAULT_RISK_THRESHOLD, unit='%'):
+def group_definitions(threshold=DEFAULT_RISK_THRESHOLD):
     threshold=risk_threshold(threshold)
-    return [('clean',f'🟢 IP 风险 · 低风险（<{threshold:g}{unit}）'),('daily','📦 IP 风险 · 日常使用')]
-
-def score_unit(nodes):
-    return '分' if any(node.get('source') in ('ipqs','scamalytics') or set(node.get('source_details',{})) & {'ipqs','scamalytics'} for node in nodes) else '%'
+    return [('clean',f'🟢 IP 风险 · 低风险（<{threshold:g}%）'),('daily','📦 IP 风险 · 日常使用')]
 
 GROUPS = group_definitions()
 SKIP = ["剩余", "重置", "到期", "有效期", "官网", "网址", "更新", "公告", "续费", "套餐"]
@@ -100,7 +97,7 @@ def checked_config(document,nodes,threshold=DEFAULT_RISK_THRESHOLD):
     # ruamel's comment tokens retain parser buffers. Deepcopying a large annotated
     # subscription can take minutes; generated exports only need configuration data.
     config=json.loads(json.dumps(document,ensure_ascii=False))
-    definitions=group_definitions(threshold,score_unit(nodes))
+    definitions=group_definitions(threshold)
     nodes=[{**node,'name':node['name'] if score_of(node) is not None else node['original_name']} for node in nodes]
     names={node['original_name']:node['name'] for node in nodes}
     names.update({node['name']:node['name'] for node in nodes})
@@ -172,5 +169,5 @@ def make_extension(nodes, mode="groups",threshold=DEFAULT_RISK_THRESHOLD):
     template = (ROOT / "core/offline_extension.js").read_text(encoding="utf-8")
     return (template.replace("__IPQ_RECORDS__",json.dumps(labels_for(nodes),ensure_ascii=False,separators=(",", ":")))
             .replace("__IPQ_MODE__",json.dumps(mode)).replace('__IPQ_THRESHOLD__',json.dumps(risk_threshold(threshold)))
-            .replace('__IPQ_GROUPS__',json.dumps(group_definitions(threshold,score_unit(nodes)),ensure_ascii=False)))
+            .replace('__IPQ_GROUPS__',json.dumps(group_definitions(threshold),ensure_ascii=False)))
 

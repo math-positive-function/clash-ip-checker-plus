@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Clash 节点检测器</title>
     <link rel="stylesheet" href="/static/vendor/pico.min.css">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261209-reputation-details-wide">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261209-original-sources-wide">
     <!-- CodeMirror for YAML syntax highlighting -->
     <link rel="stylesheet" href="/static/vendor/codemirror.min.css">
     <link rel="stylesheet"
@@ -69,8 +69,6 @@
                                 <select x-model="config.source" style="margin-top: 0.2rem; padding: 0.4rem;">
                                     <option value="ping0">Ping0（IPv4，含共享人数）</option>
                                     <option value="ippure">IPPure（IPv4 风险评分）</option>
-                                    <option value="ipqs">IPQS（IPv4 风险分，需要 API 密钥）</option>
-                                    <option value="scamalytics">Scamalytics（IPv4 风险分，需要 API 账户）</option>
                                 </select>
                             </label>
                             <label style="font-size: 0.9em;">
@@ -78,20 +76,6 @@
                                 同时查询另一个数据源（作为备用）
                             </label>
                             <small class="source-help" x-text="fallbackDescription"></small>
-                            <div x-show="['ipqs', 'scamalytics'].includes(config.source)" class="api-credentials">
-                                <small class="source-help">先通过节点取得出口 IPv4，再由本机向官方 API 查询该 IP；不需要待测节点打开检测网站。各家评分口径不同，建议关闭备用源后比较。详细资料在结果的“查看详情”中展示。</small>
-                                <label x-show="config.source === 'ipqs'">IPQS API 密钥
-                                    <input type="password" x-model="config.ipqs_key" autocomplete="off" placeholder="填写自己的 IPQS API 密钥">
-                                    <small><a href="https://www.ipqualityscore.com/create-account" target="_blank" rel="noopener noreferrer">注册并获取 API 密钥</a>，免费额度以账户后台为准。批量检测使用固定参数，分数可能与网页默认查询不同。</small>
-                                </label>
-                                <div x-show="config.source === 'scamalytics'">
-                                    <label>Scamalytics API 用户名<input type="text" x-model="config.scamalytics_username" autocomplete="off" placeholder="API 分配的用户名"></label>
-                                    <label>Scamalytics API 密钥<input type="password" x-model="config.scamalytics_key" autocomplete="off" placeholder="填写自己的 Scamalytics API 密钥"></label>
-                                    <label>Scamalytics API 区域<select x-model="config.scamalytics_region"><option value="eu">EU（api12.scamalytics.com）</option><option value="us">US（api11.scamalytics.com）</option></select></label>
-                                    <small>必须与账户分配的地址一致。<a href="https://scamalytics.com/ip/api/pricing" target="_blank" rel="noopener noreferrer">申请 API 账户</a>；免费账户每月 5000 次，以官方规则为准。</small>
-                                </div>
-                                <small class="source-help">网页登录不会自动授权本程序。凭据仅保存在本次程序内存中，不写入导出文件；重启后需要重新填写。</small>
-                            </div>
                         </div>
                         <label x-show="config.execution_mode === 'serial'">
                             Clash API 地址 （Clash-设置-外部控制查看）
@@ -186,18 +170,18 @@
                 <div class="result-tabs" role="group" aria-label="按检测结果分组">
                     <button class="small outline" :class="{active: resultFilter === 'all'}" @click="resultFilter = 'all'" :aria-pressed="resultFilter === 'all'">全部 <span x-text="statistics.total"></span></button>
                     <button class="small outline success-tab" :class="{active: resultFilter === 'success'}" @click="resultFilter = 'success'" :aria-pressed="resultFilter === 'success'">成功 <span x-text="statistics.success"></span></button>
-                    <button class="small outline success-tab" :class="{active: resultFilter === 'lowRisk'}" @click="resultFilter = 'lowRisk'" :aria-pressed="resultFilter === 'lowRisk'"><span x-text="`低风险 <${lowRiskThreshold}${riskUnit}`"></span> <span x-text="statistics.lowRisk"></span></button>
+                    <button class="small outline success-tab" :class="{active: resultFilter === 'lowRisk'}" @click="resultFilter = 'lowRisk'" :aria-pressed="resultFilter === 'lowRisk'"><span x-text="`低风险 <${lowRiskThreshold}%`"></span> <span x-text="statistics.lowRisk"></span></button>
                     <button class="small outline failure-tab" :class="{active: resultFilter === 'failed'}" @click="resultFilter = 'failed'" :aria-pressed="resultFilter === 'failed'">失败 <span x-text="statistics.failed"></span></button>
                 </div>
                 <p class="outcome-counts">检测中 <b x-text="statistics.checking"></b> · 未检测 <b x-text="statistics.pending"></b> · 已完成成功率 <b x-text="statistics.successRate"></b></p>
                 <div class="result-controls">
-                    <label><span x-text="`风控低于（${riskUnit}）`"></span><input type="number" min="0" max="100" step="any" x-model.number="riskFilterMax" placeholder="留空显示全部"></label>
+                    <label>风控低于（%）<input type="number" min="0" max="100" step="any" x-model.number="riskFilterMax" placeholder="留空显示全部"></label>
                     <label>风控排序<select x-model="riskSort"><option value="original">原本顺序</option><option value="asc">升序（低 → 高）</option><option value="desc">降序（高 → 低）</option></select></label>
                     <button class="small secondary" @click="riskFilterMax = ''" :disabled="riskFilterValue === null">清除筛选</button>
                     <span class="visible-count" x-text="`当前显示 ${filteredNodes.length} / ${nodes.length} 个节点`"></span>
                     <small class="filter-error" x-show="riskFilterInvalid">筛选值请输入 0～100 之间的数字。</small>
                 </div>
-                <small>导出分为低风险和日常两组，阈值可在导出窗口修改；日常包含失败及未检测节点。筛选只改变显示，导出包含全部已选节点。名称首球表示风控；第二球为估算共享人数（Ping0）或 ASN Bot（网页）。IPPure、IPQS、Scamalytics 接口不提供这两项占比。阈值是本工具的筛选条件，各家评分不可直接比较。</small>
+                <small>导出分为低风险和日常两组，阈值可在导出窗口修改；日常包含失败及未检测节点。筛选只改变显示，导出包含全部已选节点。名称首球表示风控；第二球为估算共享人数（Ping0）或 ASN Bot（网页），IPPure 接口只有首球。</small>
                 <button class="small secondary" @click="selectOnlyVisible" :disabled="!filteredNodes.length">仅选当前显示</button>
             </div>
 
@@ -228,14 +212,12 @@
                                     <summary x-text="nodeErrorSummary(node)"></summary>
                                     <pre x-text="node.error"></pre>
                                 </details>
-                                <small class="source-help" x-show="node.warning" x-text="node.warning"></small>
-                                <button class="small outline details-button" x-show="node.report_details?.length" @click="showNodeDetails(node)">查看详情</button>
                                 <input x-show="editingId === node.id" x-model="editValue" @blur="saveEdit(node)"
                                     @keyup.enter="saveEdit(node)" @keyup.escape="cancelEdit" class="inline-edit">
                             </td>
                             <td><span x-text="node.ip"></span><small class="ip-version" x-show="ipVersion(node.ip)" x-text="ipVersion(node.ip)"></small></td>
-                            <td><span :class="getRiskClass(node.risk)" x-text="riskDisplay(node)" :title="['ipqs', 'scamalytics'].includes(node.source) ? '第三方风险分（0～100）；请使用同一来源比较' : ''"></span></td>
-                            <td x-show="config.fast_mode" :title="['ippure', 'ipqs', 'scamalytics'].includes(node.source) ? '该数据源不提供共享人数估算，N/A 属于正常结果' : ''"><span :class="getSharedClass(node.shared)"
+                            <td><span :class="getRiskClass(node.risk)" x-text="node.risk"></span></td>
+                            <td x-show="config.fast_mode" :title="node.source === 'ippure' ? 'IPPure 不提供共享人数，N/A 属于正常结果' : ''"><span :class="getSharedClass(node.shared)"
                                     x-text="node.shared || 'N/A'"></span></td>
                             <td x-show="!config.fast_mode"><span :class="getRiskClass(node.bot)"
                                     x-text="node.bot || 'N/A'"></span></td>
@@ -243,7 +225,7 @@
                             <td>
                                 <span
                                     :class="{'source-ping0': node.source === 'ping0', 'source-ippure': node.source === 'ippure'}"
-                                    x-text="sourceName(node.source)"></span>
+                                    x-text="node.source"></span>
                             </td>
                             <td>
                                 <button class="small outline" @click="startEdit(node)">✏️</button>
@@ -261,26 +243,6 @@
             </table></div>
         </section>
 
-        <dialog x-ref="nodeDetailsModal" class="node-details-modal" @close="detailsNodeId = null">
-            <article>
-                <header>
-                    <button aria-label="关闭节点详情" class="close" @click="$refs.nodeDetailsModal.close()"></button>
-                    <h3>节点检测详情</h3>
-                    <p class="details-node-name" x-text="detailsNode?.name"></p>
-                </header>
-                <p class="details-overview"><strong x-text="sourceName(detailsNode?.source)"></strong> · <span x-text="detailsNode?.ip"></span> · 风控 <strong x-text="detailsNode ? riskDisplay(detailsNode) : ''"></strong></p>
-                <small class="source-help">“否”表示该数据源返回否；“未提供”表示没有数据。部分资料受套餐限制，不会当作未命中风险。原生 / 广播、共享人数与 ASN Bot 不从这些字段推算。</small>
-                <div class="node-details-grid">
-                    <template x-for="section in (detailsNode?.report_details || [])" :key="section.title">
-                        <section class="detail-card">
-                            <h4 x-text="section.title"></h4>
-                            <dl><template x-for="item in section.items" :key="item.label"><div><dt x-text="item.label"></dt><dd x-text="item.value"></dd></div></template></dl>
-                        </section>
-                    </template>
-                </div>
-            </article>
-        </dialog>
-
         <!-- Export Modal -->
         <dialog x-ref="exportModal">
             <article>
@@ -290,8 +252,8 @@
                 </header>
                 <!-- CodeMirror container for syntax highlighting -->
                 <label>配置名称<input type="text" x-model="exportProfileName" maxlength="80" placeholder="节点检测结果"></label>
-                <label><span x-text="`低风险分组阈值（风控 ${riskUnit}）`"></span><input type="number" min="0" max="100" step="any" x-model.number="exportThreshold" @input.debounce.250ms="refreshExport"></label>
-                <small x-text="groupThreshold === null ? '请输入 0～100 之间的数字。' : `低风险：有效评分 <${groupThreshold}${riskUnit}；日常：评分 ≥${groupThreshold}${riskUnit}、失败及未检测。修改阈值自动更新预览。`"></small>
+                <label>低风险分组阈值（风控 %）<input type="number" min="0" max="100" step="any" x-model.number="exportThreshold" @input.debounce.250ms="refreshExport"></label>
+                <small x-text="groupThreshold === null ? '请输入 0～100 之间的数字。' : `低风险：有效评分 <${groupThreshold}%；日常：评分 ≥${groupThreshold}%、失败及未检测。修改阈值自动更新预览。`"></small>
                 <small x-show="exportKind==='yaml'">点击“导入Clash”添加本次检测快照；关闭检测程序后节点仍可用，刷新本地订阅需启动程序。下载 YAML 可导入 Clash 本地配置。</small>
                 <small x-show="exportKind==='script'">JS 追加到原订阅扩展脚本末尾，可关闭检测程序并继续更新原订阅。失败及新增节点保留原名，归入日常组。</small>
                 <p x-show="isExporting">正在生成…</p><p class="error-message" x-show="exportError" x-text="exportError"></p>
@@ -307,7 +269,7 @@
         </dialog>
     </main>
 
-    <script src="/static/js/app.js?v=20261209-reputation-details-wide"></script>
+    <script src="/static/js/app.js?v=20261209-original-sources-wide"></script>
 </body>
 
 </html>

@@ -4,7 +4,6 @@ from .ip_checker import IPChecker
 from .parallel_runtime import ParallelRuntime
 from .sources.base import failure
 from .sources.browser import BrowserUnavailableError
-from .sources.reputation import make_reputation_lookups
 from .offline_export import result_name
 
 def node_result(index, proxy, result, primary):
@@ -13,8 +12,6 @@ def node_result(index, proxy, result, primary):
         'id':index,'original_name':name,'name':result_name(name,result),
         'ip':result.get('ip','❓'),'risk':result.get('pure_score','❓'),
         'error':result.get('error') or '',
-        'warning':result.get('warning') or '',
-        'report_details':result.get('report_details',[]),
         'checked_at':datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
         'bot':result.get('bot_score','N/A'),'shared':result.get('shared_users','N/A'),
         'type':result.get('ip_attr','未知'),'native':result.get('ip_src','未知'),
@@ -30,13 +27,12 @@ async def run_parallel(state, proxies, config):
     try:
         async with ParallelRuntime(state.original_yaml,proxies,config) as runtime:
             state.active_runtime=runtime
-            lookups=make_reputation_lookups(config,resolver=runtime.controller.resolve_ipv4)
             queue=asyncio.Queue()
             for pair in enumerate(proxies):queue.put_nowait(pair)
 
             async def worker(entry):
                 # Each worker owns both its selector and checker for the entire batch.
-                checker=IPChecker(headless=config.get('headless',True),resolver=runtime.controller.resolve_ipv4,reputation_lookups=lookups)
+                checker=IPChecker(headless=config.get('headless',True),resolver=runtime.controller.resolve_ipv4)
                 try:
                     if not fast_mode:
                         await checker.start()
@@ -90,7 +86,7 @@ async def recheck_parallel(document, proxy, config):
     async with ParallelRuntime(document,[proxy],{**config,'concurrency':1}) as runtime:
         entry=runtime.workers[0]
         await runtime.select(entry,proxy['name'])
-        checker=IPChecker(headless=config.get('headless',True),resolver=runtime.controller.resolve_ipv4,reputation_lookups=make_reputation_lookups(config,resolver=runtime.controller.resolve_ipv4))
+        checker=IPChecker(headless=config.get('headless',True),resolver=runtime.controller.resolve_ipv4)
         try:
             if config.get('fast_mode',True):
                 result=await checker.check_fast(entry['proxy_url'],config.get('source','ippure'),config.get('fallback',True))

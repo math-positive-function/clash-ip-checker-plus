@@ -7,7 +7,6 @@ from typing import Dict, Any, List
 # Import Utils
 from utils.config_loader import load_config
 from core.ip_checker import IPChecker
-from core.sources.reputation import make_reputation_lookups, configuration_error
 from core.clash_api import ClashController
 
 # --- CONFIGURATION ---
@@ -116,10 +115,6 @@ def save_config_results(original_config: dict, results_map: Dict[str, str], outp
         print(f"Error saving config: {e}")
 
 async def main():
-    error = configuration_error(cfg)
-    if error:
-        print(error)
-        return
     print(f"Loading config from: {CLASH_CONFIG_PATH}")
     if not os.path.exists(CLASH_CONFIG_PATH):
         print(f"Error: Config file not found at {CLASH_CONFIG_PATH}")
@@ -154,7 +149,7 @@ async def main():
     selector_to_use = SELECTOR_NAME
     # (Optional) Verify selector existence logic could go here, omitting for brevity/fidelity to original flow for now
 
-    checker = IPChecker(headless=HEADLESS, reputation_lookups=make_reputation_lookups(cfg, resolver=controller.resolve_ipv4))
+    checker = IPChecker(headless=HEADLESS)
     await checker.start()
 
     results_map = {} # name -> result_string
