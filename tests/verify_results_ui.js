@@ -9,6 +9,15 @@ async function main(){
     const a=make();
     assert.equal(a.config.concurrency,8);assert.equal(a.exportThreshold,20);
     assert.equal(a.lowRiskThreshold,35);
+    const proxycheck=make();proxycheck.config.source='proxycheck';proxycheck.config.fallback=false;
+    assert.equal(proxycheck.riskDisplay({...row(0,'33'),source:'proxycheck'}),'33/100');
+    assert.equal(proxycheck.riskDisplay({...row(0,'0'),source:'proxycheck'}),'0/100');
+    assert.equal(proxycheck.riskDisplay(row(0,'33%')),'33%');
+    assert.equal(proxycheck.riskDisplay({...row(0,'❓'),source:'proxycheck',error:'quota'}),'❓');
+    assert.equal(proxycheck.riskUnit,'分');
+    assert(proxycheck.fallbackDescription.includes('只查询 ProxyCheck'));
+    proxycheck.config.fallback=true;
+    assert(proxycheck.fallbackDescription.includes('ProxyCheck 和 IPPure'));
     a.nodes=[row(0,'0%'),row(1,'85%'),{...row(2,'20%'),error:'timeout'},row(3,'' ,'pending'),row(4,'','checking')];
     assert.equal(a.statistics.success,2);assert.equal(a.statistics.failed,1);
     assert.equal(a.statistics.pending,1);assert.equal(a.statistics.checking,1);

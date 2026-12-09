@@ -2,6 +2,7 @@ import abc
 import asyncio
 import ipaddress
 import socket
+import aiohttp
 from curl_cffi.curl import ffi, lib
 from typing import Dict, Optional
 
@@ -11,6 +12,20 @@ RETRY_DELAY = 2
 NODE_TIMEOUT = 60
 BROWSER_ATTEMPT_TIMEOUT = 40
 BROWSER_NODE_TIMEOUT = 90
+
+async def exit_ipv4(proxy=None):
+    """Measure the selected route, never substitute the backend's own address."""
+    for url in ("http://api.ipify.org", "http://v4.ident.me"):
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3), trust_env=False) as session:
+                async with session.get(url, proxy=proxy) as response:
+                    if response.status == 200:
+                        address = ipaddress.ip_address((await response.text()).strip())
+                        if address.version == 4 and address.is_global:
+                            return str(address)
+        except Exception:
+            continue
+    return None
 
 def failure(source, message, *, retryable=False, kind="source"):
     return {

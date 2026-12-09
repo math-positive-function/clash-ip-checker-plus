@@ -1,22 +1,22 @@
 import asyncio
-import re
-import aiohttp
 from typing import Optional, Dict
 
 # Strategies
 from .sources.ping0 import Ping0Source
 from .sources.ippure import IPPureSource
+from .sources.proxycheck import ProxyCheckSource, ProxyCheckLookup
 from .sources.browser import BrowserSource, BrowserUnavailableError
 from .sources.base import (failure, request_failure, NODE_TIMEOUT, REQUEST_ATTEMPTS,
-                           RETRY_DELAY, BROWSER_ATTEMPT_TIMEOUT, BROWSER_NODE_TIMEOUT)
+                           RETRY_DELAY, BROWSER_ATTEMPT_TIMEOUT, BROWSER_NODE_TIMEOUT, exit_ipv4)
 
 class IPChecker:
-    def __init__(self, headless=True, resolver=None):
+    def __init__(self, headless=True, resolver=None, proxycheck_lookup=None):
         self._headless = headless
         
         # Components
         self.ping0 = Ping0Source(resolver=resolver)
         self.ippure = IPPureSource(resolver=resolver)
+        self.proxycheck = ProxyCheckSource(lookup=proxycheck_lookup if proxycheck_lookup is not None else ProxyCheckLookup(resolver=resolver))
         self.browser_source = BrowserSource(headless=headless)
         
         self.cache = {} # Map IP -> Result Dict
@@ -24,6 +24,7 @@ class IPChecker:
     def clear_cache(self):
         """Clears the IP result cache."""
         self.cache.clear()
+        self.proxycheck.lookup.clear()
         print("[IPChecker] Cache cleared.")
 
     @property
@@ -43,20 +44,7 @@ class IPChecker:
 
     async def get_simple_ip(self, proxy=None):
         """Fast IPv4 check for caching."""
-        urls = ["http://api.ipify.org", "http://v4.ident.me"]
-        for url in urls:
-            try:
-                # User modified timeout to 3s
-                timeout = aiohttp.ClientTimeout(total=3)
-                async with aiohttp.ClientSession(timeout=timeout) as session:
-                    async with session.get(url, proxy=proxy) as resp:
-                        if resp.status == 200:
-                            ip = (await resp.text()).strip()
-                            if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", ip):
-                                return ip
-            except Exception:
-                continue 
-        return None
+        return await exit_ipv4(proxy)
 
     # --- Main Interface ---
 
@@ -98,12 +86,12 @@ class IPChecker:
             return failure("timeout", f"该节点检测超过 {NODE_TIMEOUT} 秒，已取消全部检测请求", kind="timeout")
 
     async def _check_fast_impl(self, proxy=None, source="ping0", fallback=True):
-        sources = {"ping0": self.ping0, "ippure": self.ippure}
+        sources = {"ping0": self.ping0, "ippure": self.ippure, "proxycheck": self.proxycheck}
         if source not in sources:
             return failure("failed", f"不支持的检测源：{source}")
         names = [source]
         if fallback:
-            names.append("ippure" if source == "ping0" else "ping0")
+            names.append("ping0" if source == "ippure" else "ippure")
 
         async def run(name):
             return await self._with_retry(name,lambda: sources[name].check(proxy))
@@ -125,7 +113,7 @@ class IPChecker:
             {"ip":"❓","pure_score":"❓","error":"首选已有有效评分，已取消备用查询","attempts":0,"cancelled":True}
             if task.cancelled() else task.result() for task in tasks
         ]
-        details = {name: {k: r.get(k) for k in ("ip", "pure_score", "error", "attempts", "error_kind")} for name, r in zip(names, results)}
+        details = {name: {k: r.get(k) for k in ("ip", "pure_score", "error", "warning", "attempts", "error_kind")} for name, r in zip(names, results)}
         for result in results:
             if valid(result):
                 return {**result, "source_details": details}

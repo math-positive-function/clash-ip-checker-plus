@@ -7,6 +7,7 @@ from typing import Dict, Any, List
 # Import Utils
 from utils.config_loader import load_config
 from core.ip_checker import IPChecker
+from core.sources.proxycheck import ProxyCheckLookup
 from core.clash_api import ClashController
 
 # --- CONFIGURATION ---
@@ -149,7 +150,7 @@ async def main():
     selector_to_use = SELECTOR_NAME
     # (Optional) Verify selector existence logic could go here, omitting for brevity/fidelity to original flow for now
 
-    checker = IPChecker(headless=HEADLESS)
+    checker = IPChecker(headless=HEADLESS, proxycheck_lookup=ProxyCheckLookup(cfg.get('proxycheck_key',''), resolver=controller.resolve_ipv4))
     await checker.start()
 
     results_map = {} # name -> result_string

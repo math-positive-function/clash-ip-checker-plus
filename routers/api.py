@@ -17,6 +17,7 @@ from core.selection_check import filter_nodes, validate_selection
 from core.parallel_runtime import ParallelRuntime
 from core.parallel_batch import run_parallel, recheck_parallel, node_result
 from core.sources.browser import BrowserUnavailableError
+from core.sources.proxycheck import ProxyCheckLookup
 from typing import Dict, List, Any, Optional
 from core.result_summary import result_group, summarize, measurement_policy
 
@@ -49,6 +50,8 @@ async def _run_serial_check(proxies: List[Dict], config: Dict):
     
     # Update checker headless setting dynamically
     state.checker.headless = headless
+    if fast_mode and source == 'proxycheck':
+        state.checker.proxycheck.lookup = ProxyCheckLookup(config.get('proxycheck_key',''))
     
     # Check if empty
     if not proxies:
@@ -70,6 +73,7 @@ async def _run_serial_check(proxies: List[Dict], config: Dict):
         else:
             state.checker.ippure.resolver=controller.resolve_ipv4
             state.checker.ping0.resolver=controller.resolve_ipv4
+            if source == 'proxycheck':state.checker.proxycheck.lookup.resolver=controller.resolve_ipv4
         # Set Global mode for testing
         previous_mode = await controller.get_mode()
         previous_proxies = await controller.get_proxies() or {}
@@ -141,6 +145,7 @@ async def _run_serial_check(proxies: List[Dict], config: Dict):
                     "ip": result.get("ip", "❓"),
                     "risk": result.get("pure_score", "❓"),
                     "error": result.get("error") or "",
+                    "warning": result.get("warning") or "",
                     "checked_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                     "bot": result.get("bot_score", "N/A"),  # For non-fast mode
                     "shared": result.get("shared_users", "N/A"),  # For fast mode
@@ -394,6 +399,8 @@ async def recheck_node(node_id: int, request: RecheckRequest):
     
     # Update checker headless setting dynamically
     state.checker.headless = headless
+    if fast_mode and source == 'proxycheck':
+        state.checker.proxycheck.lookup = ProxyCheckLookup(config.get('proxycheck_key',''))
    
 
 
@@ -416,6 +423,7 @@ async def recheck_node(node_id: int, request: RecheckRequest):
         else:
             state.checker.ippure.resolver=controller.resolve_ipv4
             state.checker.ping0.resolver=controller.resolve_ipv4
+            if source == 'proxycheck':state.checker.proxycheck.lookup.resolver=controller.resolve_ipv4
         previous_mode = await controller.get_mode()
         previous_proxies = await controller.get_proxies() or {}
         previous_selected = previous_proxies.get(selector, {}).get("now")
@@ -447,6 +455,7 @@ async def recheck_node(node_id: int, request: RecheckRequest):
             "ip": result.get("ip", "❓"),
             "risk": result.get("pure_score", "❓"),
                 "error": result.get("error") or "",
+                 "warning": result.get("warning") or "",
                 "checked_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
             "bot": result.get("bot_score", "N/A"),
             "shared": result.get("shared_users", "N/A"),

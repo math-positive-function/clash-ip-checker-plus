@@ -33,7 +33,7 @@ var main;
     function category(r) { return valid(r) && r.score < threshold ? "clean" : "daily"; }
     function tag(name, r) {
         r = r || {};
-        var source = r.source === "ping0" ? "Ping0" : r.source === "ippure" ? "IPPure" : "未知源";
+        var source = r.source === "ping0" ? "Ping0" : r.source === "ippure" ? "IPPure" : r.source === "proxycheck" ? "ProxyCheck" : "未知源";
         var family = typeof r.ip === "string" && r.ip.indexOf(":") >= 0 ? "IPv6" : /^\d{1,3}(\.\d{1,3}){3}$/.test(r.ip || "") ? "IPv4" : "未知IP";
         return name + " 〖IPQ:" + (valid(r) ? r.score : "待测") + "|" + (valid(r) ? source + "/" + family : "未测") + "|" + (r.attribute || "未知") + "|" + (r.origin || "未知") + "|" + (r.checked_at ? r.checked_at.slice(0, 10) : "未测") + "〗";
     }
@@ -67,7 +67,7 @@ var main;
         ['⭐ IPPure · 纯净候选','🟢 IPPure · 备用','⭐ IP 风险 · 纯净候选','🟢 IP 风险 · 备用'].forEach(function(name){renamedGroups[name]=groupNames[0];});
         ['📦 IPPure · 日常使用','❓ IPPure · 未检测/失败','📦 IP 风险 · 日常使用','❓ IP 风险 · 未检测/失败'].forEach(function(name){renamedGroups[name]=groupNames[1];});
         (c['proxy-groups']||[]).forEach(function(group){
-            if (/^🟢 IP 风险 · 低风险（[<≤][0-9.]+%）$/.test(group.name)) renamedGroups[group.name]=groupNames[0];
+            if (/^🟢 IP 风险 · 低风险（[<≤][0-9.]+(?:%|分)）$/.test(group.name)) renamedGroups[group.name]=groupNames[0];
         });
         remap(c, renamedGroups);
         var removedNames = groupNames.concat(Object.keys(renamedGroups));

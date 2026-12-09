@@ -13,9 +13,12 @@ def risk_threshold(value):
         raise ValueError('分组阈值必须是 0～100 之间的数字')
     return float(value)
 
-def group_definitions(threshold=DEFAULT_RISK_THRESHOLD):
+def group_definitions(threshold=DEFAULT_RISK_THRESHOLD, unit='%'):
     threshold=risk_threshold(threshold)
-    return [('clean',f'🟢 IP 风险 · 低风险（<{threshold:g}%）'),('daily','📦 IP 风险 · 日常使用')]
+    return [('clean',f'🟢 IP 风险 · 低风险（<{threshold:g}{unit}）'),('daily','📦 IP 风险 · 日常使用')]
+
+def score_unit(nodes):
+    return '分' if any(node.get('source')=='proxycheck' or 'proxycheck' in node.get('source_details',{}) for node in nodes) else '%'
 
 GROUPS = group_definitions()
 SKIP = ["剩余", "重置", "到期", "有效期", "官网", "网址", "更新", "公告", "续费", "套餐"]
@@ -97,7 +100,7 @@ def checked_config(document,nodes,threshold=DEFAULT_RISK_THRESHOLD):
     # ruamel's comment tokens retain parser buffers. Deepcopying a large annotated
     # subscription can take minutes; generated exports only need configuration data.
     config=json.loads(json.dumps(document,ensure_ascii=False))
-    definitions=group_definitions(threshold)
+    definitions=group_definitions(threshold,score_unit(nodes))
     nodes=[{**node,'name':node['name'] if score_of(node) is not None else node['original_name']} for node in nodes]
     names={node['original_name']:node['name'] for node in nodes}
     names.update({node['name']:node['name'] for node in nodes})
@@ -105,7 +108,7 @@ def checked_config(document,nodes,threshold=DEFAULT_RISK_THRESHOLD):
     aliases={name:definitions[0][1] for name in ['⭐ IPPure · 纯净候选','🟢 IPPure · 备用','⭐ IP 风险 · 纯净候选','🟢 IP 风险 · 备用']}
     aliases.update({name:definitions[1][1] for name in ['📦 IPPure · 日常使用','❓ IPPure · 未检测/失败','📦 IP 风险 · 日常使用','❓ IP 风险 · 未检测/失败']})
     for group in config.get('proxy-groups',[]):
-        if re.fullmatch(r'🟢 IP 风险 · 低风险（[<≤][0-9.]+%）',group['name']):aliases[group['name']]=definitions[0][1]
+        if re.fullmatch(r'🟢 IP 风险 · 低风险（[<≤][0-9.]+(?:%|分)）',group['name']):aliases[group['name']]=definitions[0][1]
     group_names=[name for _,name in definitions]
     removed=set(group_names)|set(aliases)
     def reference(name):
@@ -169,5 +172,5 @@ def make_extension(nodes, mode="groups",threshold=DEFAULT_RISK_THRESHOLD):
     template = (ROOT / "core/offline_extension.js").read_text(encoding="utf-8")
     return (template.replace("__IPQ_RECORDS__",json.dumps(labels_for(nodes),ensure_ascii=False,separators=(",", ":")))
             .replace("__IPQ_MODE__",json.dumps(mode)).replace('__IPQ_THRESHOLD__',json.dumps(risk_threshold(threshold)))
-            .replace('__IPQ_GROUPS__',json.dumps(group_definitions(threshold),ensure_ascii=False)))
+            .replace('__IPQ_GROUPS__',json.dumps(group_definitions(threshold,score_unit(nodes)),ensure_ascii=False)))
 

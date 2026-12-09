@@ -16,6 +16,7 @@ function app() {
             clash_api_secret: '',
             // 可选配置
             source: 'ippure',
+            proxycheck_key: '',
             fallback: true,
             output_suffix: '_checked',
             selector_name: 'GLOBAL',
@@ -108,7 +109,7 @@ function app() {
                 const response = await fetch('/health');
                 if (!response.ok) return;
                 this.runtimeInfo = await response.json();
-                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261206-export-dns-browser-geodata';
+                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261209-proxycheck';
                 this.runtimeReady = true;
             } catch (error) { console.error('Could not read runtime settings', error); }
         },
@@ -149,6 +150,15 @@ function app() {
 
         riskValue(node) {
             return this.resultGroup(node) === 'success' ? Number(String(node.score ?? node.risk).trim().replace(/%$/, '').trim()) : null;
+        },
+
+        riskDisplay(node) {
+            const score = this.riskValue(node);
+            return node.source === 'proxycheck' && score !== null ? `${score}/100` : node.risk;
+        },
+
+        get riskUnit() {
+            return this.nodes.some(node => node.source === 'proxycheck' || 'proxycheck' in (node.source_details || {})) || (this.config.fast_mode && this.config.source === 'proxycheck') ? '分' : '%';
         },
 
         get riskFilterValue() {
@@ -222,7 +232,7 @@ function app() {
         },
 
         get fallbackDescription() {
-            const primary = this.config.source === 'ippure' ? 'IPPure' : 'Ping0';
+            const primary = {ippure: 'IPPure', ping0: 'Ping0', proxycheck: 'ProxyCheck'}[this.config.source] || 'IPPure';
             const secondary = this.config.source === 'ippure' ? 'Ping0' : 'IPPure';
             return this.config.fallback
                 ? `所有节点同时查询 ${primary} 和 ${secondary}；优先采用 ${primary}，它失败时才采用 ${secondary}。两家分数不合并；统一数据源对比时请关闭备用。`
@@ -248,7 +258,7 @@ function app() {
                 const record = this.nodes.find(node => Object.keys(node.source_details || {}).length);
                 if (record && !data.policy) {
                     const sources = Object.keys(record.source_details);
-                    if (sources[0] === 'ping0' || sources[0] === 'ippure') this.config.source = sources[0];
+                    if (['ping0', 'ippure', 'proxycheck'].includes(sources[0])) this.config.source = sources[0];
                     this.config.fallback = sources.length > 1;
                 }
                 if (this.isRunning) this.connectSSE();
