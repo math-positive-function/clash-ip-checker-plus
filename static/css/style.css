@@ -28,7 +28,8 @@ body {
 
 /* Glassmorphism Base */
 .container {
-    max-width: 1400px;
+    width: calc(100% - clamp(1rem, 4vw, 5rem));
+    max-width: 2000px;
 }
 
 /* Cards & Panels */
@@ -202,6 +203,7 @@ progress::-webkit-progress-value {
 /* Results Header */
 .results-header {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     margin-bottom: 1rem;
@@ -215,8 +217,11 @@ progress::-webkit-progress-value {
 
 .results-actions {
     display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
     gap: 0.5rem;
 }
+.results-actions button { width: auto; }
 
 /* Results Table */
 table {
@@ -386,6 +391,21 @@ td:last-child {
     font-size: .72rem;
 }
 .source-help { display: block; color: var(--text-muted); line-height: 1.5; }
+.api-credentials { margin-top: .8rem; }
+.api-credentials label { margin-top: .65rem; }
+.results-table { width: 100%; overflow-x: auto; }
+.details-button { display: block; width: auto; margin: .3rem 0 0; color: #93c5fd; }
+.node-details-modal > article { width: min(1320px, 96vw); max-width: none; max-height: 90vh; overflow-y: auto; }
+.node-details-modal article > header { margin: 0 0 1rem; padding: 0 0 .8rem; text-align: left; }
+.details-node-name { margin: .4rem 0 0; font-size: .85rem; overflow-wrap: anywhere; }
+.details-overview { margin-bottom: .5rem; font-size: .85rem; overflow-wrap: anywhere; }
+.node-details-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 1rem; margin-top: 1rem; }
+.detail-card { padding: 1rem; border: 1px solid var(--border-color); border-radius: .6rem; background: var(--surface-dark); }
+.detail-card h4 { margin: 0 0 .6rem; font-size: .9rem; }
+.detail-card dl { margin: 0; font-size: .8rem; }
+.detail-card dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: .5rem; padding: .35rem 0; border-bottom: 1px solid #222; }
+.detail-card dt { font-weight: 400; color: var(--text-muted); }
+.detail-card dd { margin: 0; overflow-wrap: anywhere; }
 .ip-version { display: block; margin-top: .15rem; color: var(--text-muted); font-size: .65rem; }
 
 .error-text {

@@ -18,7 +18,7 @@ def group_definitions(threshold=DEFAULT_RISK_THRESHOLD, unit='%'):
     return [('clean',f'🟢 IP 风险 · 低风险（<{threshold:g}{unit}）'),('daily','📦 IP 风险 · 日常使用')]
 
 def score_unit(nodes):
-    return '分' if any(node.get('source')=='proxycheck' or 'proxycheck' in node.get('source_details',{}) for node in nodes) else '%'
+    return '分' if any(node.get('source') in ('ipqs','scamalytics') or set(node.get('source_details',{})) & {'ipqs','scamalytics'} for node in nodes) else '%'
 
 GROUPS = group_definitions()
 SKIP = ["剩余", "重置", "到期", "有效期", "官网", "网址", "更新", "公告", "续费", "套餐"]

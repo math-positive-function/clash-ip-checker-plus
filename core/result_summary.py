@@ -9,6 +9,7 @@ def measurement_policy(config):
             'source':config.get('source','ippure') if fast else 'ippure',
             'fallback':config.get('fallback',True) if fast else False}
     if not fast:policy['headless']=config.get('headless',True)
+    if fast and policy['source']=='scamalytics':policy['scamalytics_region']=config.get('scamalytics_region','eu')
     if mode=='serial':
         policy['clash_api_url']=config.get('clash_api_url','http://127.0.0.1:9097').rstrip('/')
         policy['selector_name']=config.get('selector_name','GLOBAL')

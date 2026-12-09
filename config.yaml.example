@@ -16,11 +16,15 @@ clash_api_secret: ""
 
 #-------------------可选配置-----------------
 
-# 优先数据源 (ping0、ippure 或 proxycheck), 默认 ping0
+# 优先数据源 (ping0、ippure、ipqs 或 scamalytics), 默认 ping0
 source: "ping0"
 
-# ProxyCheck 可选个人 API 密钥；不要公开真实密钥
-proxycheck_key: ""
+# IPQS / Scamalytics 官方 API 需要各自的账户凭据；不要公开真实密钥
+ipqs_key: ""
+scamalytics_username: ""
+scamalytics_key: ""
+# 必须与账户分配的 API 地址一致：eu=api12，us=api11
+scamalytics_region: "eu"
 
 # 是否允许降级 (True/False), 默认 True
 # True: 主源失败时尝试备用源

@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Clash 节点检测器</title>
     <link rel="stylesheet" href="/static/vendor/pico.min.css">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261206-filter-sort">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261209-reputation-details-wide">
     <!-- CodeMirror for YAML syntax highlighting -->
     <link rel="stylesheet" href="/static/vendor/codemirror.min.css">
     <link rel="stylesheet"
@@ -69,7 +69,8 @@
                                 <select x-model="config.source" style="margin-top: 0.2rem; padding: 0.4rem;">
                                     <option value="ping0">Ping0（IPv4，含共享人数）</option>
                                     <option value="ippure">IPPure（IPv4 风险评分）</option>
-                                    <option value="proxycheck">ProxyCheck（IPv4 风险分，0～100）</option>
+                                    <option value="ipqs">IPQS（IPv4 风险分，需要 API 密钥）</option>
+                                    <option value="scamalytics">Scamalytics（IPv4 风险分，需要 API 账户）</option>
                                 </select>
                             </label>
                             <label style="font-size: 0.9em;">
@@ -77,12 +78,20 @@
                                 同时查询另一个数据源（作为备用）
                             </label>
                             <small class="source-help" x-text="fallbackDescription"></small>
-                            <small class="source-help" x-show="config.source === 'proxycheck'">先通过节点取得出口 IPv4，再由本机查询该 IP 的风险分，适用于节点无法访问 IPPure / Ping0 的情况。分数越低风险越低；此源的机房 IP 基础分为 33，因此多个节点同为 33 分可能是正常结果，各家评分不可直接比较。此源不提供共享人数、ASN Bot 和原生 / 广播属性。</small>
-                            <label x-show="config.source === 'proxycheck'" style="margin-top: 0.75rem;">
-                                ProxyCheck API 密钥（可选）
-                                <input type="password" x-model="config.proxycheck_key" autocomplete="off" placeholder="可留空；也可填写自己的密钥">
-                                <small>无密钥每日 100 次；注册免费密钥每日 1000 次。同一轮重复出口 IP 复用有效查询结果。<a href="https://proxycheck.io/" target="_blank" rel="noopener noreferrer">申请密钥</a></small>
-                            </label>
+                            <div x-show="['ipqs', 'scamalytics'].includes(config.source)" class="api-credentials">
+                                <small class="source-help">先通过节点取得出口 IPv4，再由本机向官方 API 查询该 IP；不需要待测节点打开检测网站。各家评分口径不同，建议关闭备用源后比较。详细资料在结果的“查看详情”中展示。</small>
+                                <label x-show="config.source === 'ipqs'">IPQS API 密钥
+                                    <input type="password" x-model="config.ipqs_key" autocomplete="off" placeholder="填写自己的 IPQS API 密钥">
+                                    <small><a href="https://www.ipqualityscore.com/create-account" target="_blank" rel="noopener noreferrer">注册并获取 API 密钥</a>，免费额度以账户后台为准。批量检测使用固定参数，分数可能与网页默认查询不同。</small>
+                                </label>
+                                <div x-show="config.source === 'scamalytics'">
+                                    <label>Scamalytics API 用户名<input type="text" x-model="config.scamalytics_username" autocomplete="off" placeholder="API 分配的用户名"></label>
+                                    <label>Scamalytics API 密钥<input type="password" x-model="config.scamalytics_key" autocomplete="off" placeholder="填写自己的 Scamalytics API 密钥"></label>
+                                    <label>Scamalytics API 区域<select x-model="config.scamalytics_region"><option value="eu">EU（api12.scamalytics.com）</option><option value="us">US（api11.scamalytics.com）</option></select></label>
+                                    <small>必须与账户分配的地址一致。<a href="https://scamalytics.com/ip/api/pricing" target="_blank" rel="noopener noreferrer">申请 API 账户</a>；免费账户每月 5000 次，以官方规则为准。</small>
+                                </div>
+                                <small class="source-help">网页登录不会自动授权本程序。凭据仅保存在本次程序内存中，不写入导出文件；重启后需要重新填写。</small>
+                            </div>
                         </div>
                         <label x-show="config.execution_mode === 'serial'">
                             Clash API 地址 （Clash-设置-外部控制查看）
@@ -188,11 +197,11 @@
                     <span class="visible-count" x-text="`当前显示 ${filteredNodes.length} / ${nodes.length} 个节点`"></span>
                     <small class="filter-error" x-show="riskFilterInvalid">筛选值请输入 0～100 之间的数字。</small>
                 </div>
-                <small>导出分为低风险和日常两组，阈值可在导出窗口修改；日常包含失败及未检测节点。筛选只改变显示，导出包含全部已选节点。名称首球表示风控；第二球为估算共享人数（Ping0）或 ASN Bot（网页），IPPure / ProxyCheck 接口只有首球。各家评分口径不同，统一比较时请关闭备用源。</small>
+                <small>导出分为低风险和日常两组，阈值可在导出窗口修改；日常包含失败及未检测节点。筛选只改变显示，导出包含全部已选节点。名称首球表示风控；第二球为估算共享人数（Ping0）或 ASN Bot（网页）。IPPure、IPQS、Scamalytics 接口不提供这两项占比。阈值是本工具的筛选条件，各家评分不可直接比较。</small>
                 <button class="small secondary" @click="selectOnlyVisible" :disabled="!filteredNodes.length">仅选当前显示</button>
             </div>
 
-            <table role="grid">
+            <div class="results-table"><table role="grid">
                 <thead>
                     <tr>
                         <th><input type="checkbox" @change="toggleAll" :checked="allVisibleSelected"></th>
@@ -220,12 +229,13 @@
                                     <pre x-text="node.error"></pre>
                                 </details>
                                 <small class="source-help" x-show="node.warning" x-text="node.warning"></small>
+                                <button class="small outline details-button" x-show="node.report_details?.length" @click="showNodeDetails(node)">查看详情</button>
                                 <input x-show="editingId === node.id" x-model="editValue" @blur="saveEdit(node)"
                                     @keyup.enter="saveEdit(node)" @keyup.escape="cancelEdit" class="inline-edit">
                             </td>
                             <td><span x-text="node.ip"></span><small class="ip-version" x-show="ipVersion(node.ip)" x-text="ipVersion(node.ip)"></small></td>
-                            <td><span :class="getRiskClass(node.risk)" x-text="riskDisplay(node)" :title="node.source === 'proxycheck' ? 'ProxyCheck 风险指数（0～100），不是概率百分比' : ''"></span></td>
-                            <td x-show="config.fast_mode" :title="['ippure', 'proxycheck'].includes(node.source) ? '该数据源不提供共享人数，N/A 属于正常结果' : ''"><span :class="getSharedClass(node.shared)"
+                            <td><span :class="getRiskClass(node.risk)" x-text="riskDisplay(node)" :title="['ipqs', 'scamalytics'].includes(node.source) ? '第三方风险分（0～100）；请使用同一来源比较' : ''"></span></td>
+                            <td x-show="config.fast_mode" :title="['ippure', 'ipqs', 'scamalytics'].includes(node.source) ? '该数据源不提供共享人数估算，N/A 属于正常结果' : ''"><span :class="getSharedClass(node.shared)"
                                     x-text="node.shared || 'N/A'"></span></td>
                             <td x-show="!config.fast_mode"><span :class="getRiskClass(node.bot)"
                                     x-text="node.bot || 'N/A'"></span></td>
@@ -233,7 +243,7 @@
                             <td>
                                 <span
                                     :class="{'source-ping0': node.source === 'ping0', 'source-ippure': node.source === 'ippure'}"
-                                    x-text="node.source"></span>
+                                    x-text="sourceName(node.source)"></span>
                             </td>
                             <td>
                                 <button class="small outline" @click="startEdit(node)">✏️</button>
@@ -248,8 +258,28 @@
                     </template>
                     <tr x-show="filteredNodes.length === 0"><td colspan="9" class="empty-results">本组暂无节点</td></tr>
                 </tbody>
-            </table>
+            </table></div>
         </section>
+
+        <dialog x-ref="nodeDetailsModal" class="node-details-modal" @close="detailsNodeId = null">
+            <article>
+                <header>
+                    <button aria-label="关闭节点详情" class="close" @click="$refs.nodeDetailsModal.close()"></button>
+                    <h3>节点检测详情</h3>
+                    <p class="details-node-name" x-text="detailsNode?.name"></p>
+                </header>
+                <p class="details-overview"><strong x-text="sourceName(detailsNode?.source)"></strong> · <span x-text="detailsNode?.ip"></span> · 风控 <strong x-text="detailsNode ? riskDisplay(detailsNode) : ''"></strong></p>
+                <small class="source-help">“否”表示该数据源返回否；“未提供”表示没有数据。部分资料受套餐限制，不会当作未命中风险。原生 / 广播、共享人数与 ASN Bot 不从这些字段推算。</small>
+                <div class="node-details-grid">
+                    <template x-for="section in (detailsNode?.report_details || [])" :key="section.title">
+                        <section class="detail-card">
+                            <h4 x-text="section.title"></h4>
+                            <dl><template x-for="item in section.items" :key="item.label"><div><dt x-text="item.label"></dt><dd x-text="item.value"></dd></div></template></dl>
+                        </section>
+                    </template>
+                </div>
+            </article>
+        </dialog>
 
         <!-- Export Modal -->
         <dialog x-ref="exportModal">
@@ -277,7 +307,7 @@
         </dialog>
     </main>
 
-    <script src="/static/js/app.js?v=20261209-proxycheck"></script>
+    <script src="/static/js/app.js?v=20261209-reputation-details-wide"></script>
 </body>
 
 </html>

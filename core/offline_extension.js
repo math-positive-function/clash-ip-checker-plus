@@ -33,7 +33,7 @@ var main;
     function category(r) { return valid(r) && r.score < threshold ? "clean" : "daily"; }
     function tag(name, r) {
         r = r || {};
-        var source = r.source === "ping0" ? "Ping0" : r.source === "ippure" ? "IPPure" : r.source === "proxycheck" ? "ProxyCheck" : "未知源";
+        var source = r.source === "ping0" ? "Ping0" : r.source === "ippure" ? "IPPure" : r.source === "ipqs" ? "IPQS" : r.source === "scamalytics" ? "Scamalytics" : "未知源";
         var family = typeof r.ip === "string" && r.ip.indexOf(":") >= 0 ? "IPv6" : /^\d{1,3}(\.\d{1,3}){3}$/.test(r.ip || "") ? "IPv4" : "未知IP";
         return name + " 〖IPQ:" + (valid(r) ? r.score : "待测") + "|" + (valid(r) ? source + "/" + family : "未测") + "|" + (r.attribute || "未知") + "|" + (r.origin || "未知") + "|" + (r.checked_at ? r.checked_at.slice(0, 10) : "未测") + "〗";
     }

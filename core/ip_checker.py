@@ -4,19 +4,21 @@ from typing import Optional, Dict
 # Strategies
 from .sources.ping0 import Ping0Source
 from .sources.ippure import IPPureSource
-from .sources.proxycheck import ProxyCheckSource, ProxyCheckLookup
+from .sources.reputation import API_SOURCES, ReputationSource, make_reputation_lookups
 from .sources.browser import BrowserSource, BrowserUnavailableError
 from .sources.base import (failure, request_failure, NODE_TIMEOUT, REQUEST_ATTEMPTS,
                            RETRY_DELAY, BROWSER_ATTEMPT_TIMEOUT, BROWSER_NODE_TIMEOUT, exit_ipv4)
 
 class IPChecker:
-    def __init__(self, headless=True, resolver=None, proxycheck_lookup=None):
+    def __init__(self, headless=True, resolver=None, reputation_lookups=None):
         self._headless = headless
         
         # Components
         self.ping0 = Ping0Source(resolver=resolver)
         self.ippure = IPPureSource(resolver=resolver)
-        self.proxycheck = ProxyCheckSource(lookup=proxycheck_lookup if proxycheck_lookup is not None else ProxyCheckLookup(resolver=resolver))
+        lookups = reputation_lookups if reputation_lookups is not None else make_reputation_lookups(resolver=resolver)
+        for name in API_SOURCES:
+            setattr(self, name, ReputationSource(lookups[name]))
         self.browser_source = BrowserSource(headless=headless)
         
         self.cache = {} # Map IP -> Result Dict
@@ -24,7 +26,8 @@ class IPChecker:
     def clear_cache(self):
         """Clears the IP result cache."""
         self.cache.clear()
-        self.proxycheck.lookup.clear()
+        for name in API_SOURCES:
+            getattr(self, name).lookup.clear()
         print("[IPChecker] Cache cleared.")
 
     @property
@@ -45,6 +48,10 @@ class IPChecker:
     async def get_simple_ip(self, proxy=None):
         """Fast IPv4 check for caching."""
         return await exit_ipv4(proxy)
+
+    def configure_reputation(self, config, resolver=None):
+        for name, lookup in make_reputation_lookups(config, resolver).items():
+            getattr(self, name).lookup = lookup
 
     # --- Main Interface ---
 
@@ -86,7 +93,7 @@ class IPChecker:
             return failure("timeout", f"该节点检测超过 {NODE_TIMEOUT} 秒，已取消全部检测请求", kind="timeout")
 
     async def _check_fast_impl(self, proxy=None, source="ping0", fallback=True):
-        sources = {"ping0": self.ping0, "ippure": self.ippure, "proxycheck": self.proxycheck}
+        sources = {"ping0": self.ping0, "ippure": self.ippure, **{name: getattr(self, name) for name in API_SOURCES}}
         if source not in sources:
             return failure("failed", f"不支持的检测源：{source}")
         names = [source]
