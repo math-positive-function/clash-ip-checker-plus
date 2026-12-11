@@ -13,6 +13,7 @@ from core.runtime_config import WEB_HOST, WEB_PORT
 
 def main():
     print("Clash IP Checker — 终端模式", flush=True)
+    print(f"当前 Python：{sys.executable}", flush=True)
     print(f"检测页面：http://{WEB_HOST}:{WEB_PORT}/", flush=True)
     print("退出方式：Ctrl+C，或关闭此终端窗口。", flush=True)
     print("服务和检测日志会直接显示在这里。\n", flush=True)

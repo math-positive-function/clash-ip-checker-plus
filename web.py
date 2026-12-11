@@ -78,4 +78,7 @@ async def exit_app():
 if __name__ == "__main__":
     import uvicorn
     server = uvicorn.Server(uvicorn.Config(app, host=WEB_HOST, port=WEB_PORT))
-    server.run()
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass

@@ -60,7 +60,72 @@ class RuntimeChecks(unittest.TestCase):
         document['proxies'][1]['dialer-proxy']='absent'
         with self.assertRaisesRegex(ValueError,'不存在'):dependency_groups(document)
 
+    def test_dns_routes_keep_transitive_groups_and_original_settings(self):
+        import copy
+        document={'proxies':[{'name':'A'},{'name':'B'}],
+                  'proxy-groups':[
+                      {'name':'Auto','type':'url-test','proxies':['Nested','B'],
+                       'url':'https://www.gstatic.com/generate_204','interval':300,'lazy':True},
+                      {'name':'Nested','type':'select','proxies':['A']},
+                      {'name':'Unused','type':'select','proxies':['B']},
+                  ],
+                  'dns':{'nameserver':['https://dns.example/dns-query#Auto&h3=true'],
+                         'nameserver-policy':{'+.example':['tls://1.1.1.1#Nested']},
+                         'proxy-server-nameserver':['223.5.5.5#DIRECT']}}
+        original=copy.deepcopy(document)
+        groups=dependency_groups(document)
+        self.assertEqual([g['name'] for g in groups],['Nested','Auto'])
+        self.assertEqual(groups[1],document['proxy-groups'][0])
+        self.assertEqual(document,original)
+
+    def test_dns_interfaces_and_removed_policies_do_not_add_groups(self):
+        document={'proxies':[{'name':'A'}],
+                  'proxy-groups':[{'name':'Removed','type':'select','proxies':['A']}],
+                  'dns':{'nameserver':['https://dns.example/dns-query#Ethernet'],
+                         'nameserver-policy':{'geosite:cn':['223.5.5.5#Removed']}}}
+        self.assertEqual(dependency_groups(document),[])
+
+    def test_dns_dependency_uses_existing_cycle_and_provider_validation(self):
+        document={'proxies':[{'name':'A'}],
+                  'proxy-groups':[{'name':'DNS','type':'select','proxies':['DNS']}],
+                  'dns':{'fallback':['1.1.1.1#DNS']}}
+        with self.assertRaisesRegex(ValueError,'循环'):dependency_groups(document)
+        document['proxy-groups']=[{'name':'DNS','type':'select','use':['remote']}]
+        with self.assertRaisesRegex(ValueError,'provider'):dependency_groups(document)
+
 class BatchChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_real_core_resolves_dns_through_retained_group(self):
+        """Offline DNS fixture catches missing #group dependencies in a real core."""
+        try:core=find_core({})
+        except ValueError:self.skipTest('Mihomo not installed')
+        import struct
+        seen=[]
+        async def dns_server(reader,writer):
+            try:
+                size=struct.unpack('!H',await reader.readexactly(2))[0]
+                query=await reader.readexactly(size)
+                seen.append(query)
+                # Echo the question and return a fixed public A record.
+                end=12
+                while query[end]:end+=query[end]+1
+                end+=5
+                answer=(query[:2]+struct.pack('!HHHHH',0x8180,1,1,0,0)+query[12:end]
+                        +b'\xc0\x0c'+struct.pack('!HHIH',1,1,60,4)+b'\x01\x01\x01\x01')
+                writer.write(struct.pack('!H',len(answer))+answer)
+                await writer.drain()
+            finally:writer.close();await writer.wait_closed()
+        server=await asyncio.start_server(dns_server,'127.0.0.1',0)
+        try:
+            port=server.sockets[0].getsockname()[1]
+            proxies=[{'name':'local-fixture','type':'http','server':'127.0.0.1','port':9}]
+            document={'proxies':proxies,
+                      'proxy-groups':[{'name':'dns-route','type':'select','proxies':['DIRECT']}],
+                      'dns':{'nameserver':[f'tcp://127.0.0.1:{port}#dns-route']}}
+            async with ParallelRuntime(document,proxies,{'concurrency':1,'mihomo_path':core}) as runtime:
+                self.assertEqual(await runtime.controller.resolve_ipv4('probe.invalid'),'1.1.1.1')
+                self.assertTrue(seen)
+        finally:server.close();await server.wait_closed()
+
     async def test_real_core_starts_without_geodata_download(self):
         try:core=find_core({})
         except ValueError:self.skipTest('Mihomo not installed')

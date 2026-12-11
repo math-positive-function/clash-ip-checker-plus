@@ -16,7 +16,7 @@
 
 ## 功能
 
-- **真正的多节点并发**：临时 Mihomo 内核为不同工作线程分配独立入口和选择组，默认并发 **8**，可调整为 1～8。保留订阅的节点专用 DNS，临时配置移除需要地理库或规则集的 DNS 筛选条件，避免启动时等待额外下载。
+- **真正的多节点并发**：临时 Mihomo 内核为不同工作线程分配独立入口和选择组，默认并发 **8**，可调整为 1～8。保留订阅的节点专用 DNS，以及 DNS 上游通过 `#组名` 引用的代理组和依赖；临时配置移除需要地理库或规则集的 DNS 筛选条件，避免启动时等待额外下载。
 - **两种检测方式**：接口模式查询 IPPure / Ping0；浏览器模式读取 IPPure 网页，获取风控、属性和 ASN Bot 占比。两种方式均支持多节点并发和兼容串行。
 - **统一检测条件**：接口模式使用 IPv4；临时网络错误等待 2 秒后按原条件重试一次，不针对特定节点换 IP 版本补测。
 - **结果统计**：区分成功、失败、检测中和未检测；成功表示取得有效评分，不表示风险一定低。
@@ -53,8 +53,8 @@ flowchart TD
 
 请直接操作本机完成以下工作：
 1. 先阅读项目 README，检查 Python 3.10+、Clash Verge Rev / Mihomo 和可写目录；优先使用已有软件。
-2. 将此仓库下载到本地。执行 python setup.py，在项目 .runtime 中安装依赖。
-3. 使用“启动检测工具.cmd”在可见终端启动，验证 http://127.0.0.1:38627/ 可以打开。不要注册开机启动或常驻后台服务；关闭终端应结束检测工具及其临时内核。
+2. 将此仓库下载到本地。若使用 Conda，激活用户指定的非 base 环境，执行 python setup.py --current-env 安装依赖；不用 Conda 时可执行 python setup.py，安装到项目 .runtime。
+3. Conda 环境下在当前终端运行 python launch.py；.runtime 环境使用对应 Python 运行 launch.py，或使用“启动检测工具.cmd”。验证 http://127.0.0.1:38627/ 可以打开。不要注册开机启动或常驻后台服务；关闭终端应结束检测工具及其临时内核。
 4. 找到本机 Mihomo 内核路径。保留项目默认设置：多节点并发 8、接口检测、同时查询备用源。需要 ASN Bot 占比时可关闭极速模式，使用浏览器检测；兼容串行才需要本机 Clash API 地址和非空密钥。密钥只在本机填写。
 5. 指导我导入自己的完整 Clash YAML 并检测：查看成功/失败统计、低风险 <35% 页签、自定义阈值，以及原本顺序/风控升序/降序。不要将失败当成 0 分，未取得评分的节点保留原名。
 6. 指导我通过“导出选中 → 导入Clash”导回结果，按导出阈值分为低风险、日常两组，默认阈值 20，可自行修改。低风险组手动选择，日常组自动测速。说明网页筛选阈值与导出阈值独立，日常组包含失败和未检测节点。
@@ -81,23 +81,69 @@ git clone https://github.com/math-positive-function/clash-ip-checker-plus.git
 cd clash-ip-checker-plus
 ~~~
 
-无论下载 ZIP 还是 Git 克隆，都需要在解压后的项目目录打开 PowerShell，首次运行：
+在项目目录打开终端。推荐使用自己的 **Conda 非 base 环境**，例如已有的 `clash-checker` 环境（请替换成自己的环境名）：
+
+~~~powershell
+conda activate clash-checker
+python setup.py --current-env
+~~~
+
+如果还没有合适的环境，可以先创建，再执行上面的激活和安装命令：
+
+~~~powershell
+conda create -n clash-checker python=3.12 pip
+~~~
+
+`--current-env` 将依赖安装到当前 `python` 所属环境，不创建或使用 `.runtime`，并拒绝向 Conda base 安装。也可以直接执行 `python -m pip install -r requirements.txt`，同样应先激活非 base 环境。切换到其他环境后，需要在新环境安装一次依赖。
+
+不使用 Conda 时，也可以沿用项目独立环境：
 
 ~~~powershell
 python setup.py
 ~~~
 
-安装脚本会在项目目录创建 `.runtime` 环境，并安装 `requirements.txt` 中的依赖，不要求修改系统 Python 的包。
+不带参数的安装脚本会在项目目录创建 `.runtime` 环境，并安装 `requirements.txt` 中的依赖。
 
 #### 3. 启动
 
-双击 **启动检测工具.cmd**，或在项目目录执行：
+使用 Conda 时，保持目标环境已激活，在当前终端运行：
+
+~~~powershell
+python launch.py
+~~~
+
+启动时会显示实际使用的 Python 路径；服务子进程使用同一解释器。此方式不依赖 CMD，也不依赖 `.runtime`。下次使用只需要激活环境，再执行 `python launch.py`。
+
+如果选择了 `.runtime` 安装方式，可以在终端运行：
+
+~~~powershell
+.\.runtime\Scripts\python.exe launch.py
+~~~
+
+也可以双击 **启动检测工具.cmd**，或在项目目录执行：
 
 ~~~powershell
 .\启动检测工具.cmd
 ~~~
 
-打开 [http://127.0.0.1:38627/](http://127.0.0.1:38627/)。保留终端窗口；按 Ctrl+C 或关闭终端退出。
+CMD 固定使用 `.runtime`，不会使用当前激活的 Conda 环境。
+
+打开 [http://127.0.0.1:38627/](http://127.0.0.1:38627/)。日志直接显示在当前终端；按 Ctrl+C 或关闭终端退出。
+
+#### 换电脑运行
+
+将项目源码复制或下载到新电脑，在新电脑创建或激活自己的非 base Conda 环境。环境和依赖在新电脑安装，无需复制旧电脑的 `.runtime`。例如在新电脑的项目目录运行：
+
+~~~powershell
+conda create -n clash-checker python=3.12 pip
+conda activate clash-checker
+python -m pip install -r requirements.txt
+python launch.py
+~~~
+
+已有合适环境时跳过创建步骤，激活自己的环境名即可。这套命令也适用于尚未增加 `setup.py --current-env` 选项的旧版源码。之后每次启动只需进入项目目录、激活环境、运行 `python launch.py`。
+
+在检测网页的“可选配置”中填写新电脑实际的 Mihomo 内核路径；串行模式的 Clash API 地址、端口和密钥也以新电脑的设置为准。
 
 #### 4. 导入并检测
 
@@ -187,6 +233,14 @@ python setup.py
 节点到检测网站的线路、TLS、站点限流或页面结构可能存在问题。先在失败页签中展开错误详情；未取得评分不等同于节点完全不可用。
 
 如果日志显示节点域名解析失败，先检查该域名是否仍有有效记录；如果已经解析出 IP，但出现连接或握手超时，应检查对应节点的端口和线路。更换 DNS 或延长解析超时无法修复已失效的域名、端口和节点。
+
+**串行接口检测有结果，但并行全部报 DNS HTTP 500？**
+
+展开详情排查临时内核的 DNS 配置。若订阅的 DNS 地址包含 `#自动选择` 等代理组引用，临时内核也必须保留该组；否则 Mihomo 会把不存在的组名当作网卡名，返回 `interface not found`。本版本已保留这些 DNS 依赖组，更新代码后需重启检测工具。此类错误发生在取得检测网站入口 IP 之前，不代表所有节点都失效。
+
+**Ping0 在浏览器里也打不开，或返回人机验证？**
+
+Ping0 可能在当前出口出现 TLS 连接中断或返回人机验证页，接口模式无法自动取得这类页面后的评分。可将 IPPure 设为首选数据源；只查询 IPPure 时关闭备用源，也可保留备用源，但不能保证 Ping0 可用。选择 Ping0 为首选且关闭备用源时，Ping0 失败会直接导致该节点本次检测失败。
 
 **端口被占用怎么办？**
 

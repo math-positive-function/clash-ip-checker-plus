@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from urllib.parse import unquote
 import aiohttp
 import yaml
 from .clash_api import ClashController
@@ -30,6 +31,7 @@ def worker_count(config):
 def find_core(config):
     supplied = config.get('mihomo_path', '').strip()
     candidates = [supplied] if supplied else [
+        r'D:\clash\verge-mihomo.exe',
         r'D:\Clash Verge\verge-mihomo.exe',
         shutil.which('mihomo'), shutil.which('verge-mihomo'),
     ]
@@ -70,7 +72,7 @@ def runtime_dns(document):
 
 
 def dependency_groups(document):
-    """Load only groups referenced by node dialer chains, without starting health checks."""
+    """Keep groups needed by node dialer chains and DNS proxy routing."""
     proxies = {p['name']: p for p in document.get('proxies', [])}
     groups = {g['name']: g for g in document.get('proxy-groups', [])}
     needed = {}
@@ -92,6 +94,20 @@ def dependency_groups(document):
             raise ValueError(f'代理链引用了 YAML 中不存在的节点或分组：{name}')
         visiting.remove(name)
     for proxy in proxies.values():visit(proxy.get('dialer-proxy'))
+    # A DNS URL can route through a named proxy/group, e.g. ...#Auto&h3=true.
+    # Without that group Mihomo interprets its name as a network interface and
+    # /dns/query fails with "interface not found" before any node is checked.
+    # Walk only the sanitized DNS config: removed geodata policies need no groups.
+    def visit_dns(value):
+        if isinstance(value,dict):
+            for servers in value.values():visit_dns(servers)
+        elif isinstance(value,list):
+            for server in value:visit_dns(server)
+        elif isinstance(value,str) and '#' in value:
+            for parameter in value.split('#',1)[1].split('&'):
+                name=unquote(parameter)
+                if name in groups or name in proxies:visit(name)
+    visit_dns(runtime_dns(document))
     return list(needed.values())
 
 class ParallelRuntime:

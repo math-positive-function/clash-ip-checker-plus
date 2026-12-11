@@ -108,7 +108,7 @@ function app() {
                 const response = await fetch('/health');
                 if (!response.ok) return;
                 this.runtimeInfo = await response.json();
-                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261209-original-sources-wide';
+                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261209-dns-route-dependencies';
                 this.runtimeReady = true;
             } catch (error) { console.error('Could not read runtime settings', error); }
         },
