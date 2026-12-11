@@ -28,6 +28,34 @@ def sample():
     return cfg,nodes
 
 class Exports(unittest.TestCase):
+    def test_apply_to_original_preserves_unselected_nodes_and_all_references(self):
+        original,nodes=sample();snapshot=copy.deepcopy(original)
+        nodes[1]['name']=nodes[1]['original_name']+'【标签】'
+        # Its dialer is unchecked. Applying must keep that dependency and every
+        # other original node instead of pruning the subscription to a selection.
+        config=checked_config(original,[nodes[1]],preserve_unselected=True)
+        self.assertEqual(len(config['proxies']),len(original['proxies']))
+        self.assertEqual(config['proxies'][0],original['proxies'][0])
+        self.assertEqual(config['proxies'][1]['name'],nodes[1]['name'])
+        self.assertEqual(config['proxies'][1]['dialer-proxy'],original['proxies'][0]['name'])
+        self.assertEqual(config['proxies'][2:],original['proxies'][2:])
+        self.assertIn('IP-CIDR,1.1.1.0/24,'+nodes[1]['name']+',no-resolve',config['rules'])
+        self.assertEqual(config['rules'][0],original['rules'][0])
+        self.assertEqual(original,snapshot)
+
+    def test_apply_preserves_skipped_nodes_and_never_reuses_unchecked_scores(self):
+        original,nodes=sample()
+        original['proxies'].append({'name':'剩余流量','type':'http','server':'notice.invalid','port':80})
+        nodes[0]['name']=nodes[0]['original_name']+'【已检测】'
+        config=checked_config(original,[nodes[0]],preserve_unselected=True)
+        low,daily=config['proxy-groups'][:2]
+        self.assertEqual(low['proxies'],[nodes[0]['name']])
+        self.assertEqual(daily['proxies'],[p['name'] for p in original['proxies'][1:]])
+        self.assertEqual(config['proxies'][-1],original['proxies'][-1])
+        bad={**nodes[0],'original_name':'其他订阅节点'}
+        with self.assertRaisesRegex(ValueError,'不匹配'):
+            checked_config(original,[bad],preserve_unselected=True)
+
     def test_rule_entry_gets_risk_groups_even_when_global_is_first(self):
         original,nodes=sample()
         for node in nodes:node['name']=node['original_name']

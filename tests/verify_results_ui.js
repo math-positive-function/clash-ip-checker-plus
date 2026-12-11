@@ -70,6 +70,7 @@ async function main(){
     exported.exportedYaml='fixture';exported.exportAppliedThreshold=20;
     assert.equal(exported.downloadFilename,'我的订阅-已检测.yaml');
     exported.exportKind='script';assert.equal(exported.downloadFilename,'我的订阅-已检测-离线扩展.js');
+    exported.exportPurpose='snapshot';
     context.window={location:{href:'http://127.0.0.1:38627/'}};
     exported.exportUrl='/api/export-file/clash_checked_12345678.yaml?name=old';exported.importToClash();
     const scheme=new URL(context.window.location.href),download=new URL(scheme.searchParams.get('url'));
@@ -104,6 +105,15 @@ async function main(){
     assert.equal(generated.exportReady,true);assert.equal(generated.exportAppliedThreshold,30);
     requests[0].resolve({ok:true,json:async()=>({yaml:'old 20',filename:'old.yaml',url:'/old.yaml'})});await oldExport;
     assert.equal(generated.exportedYaml,'new 30');assert.equal(generated.exportUrl,'/new.yaml');
+    assert.equal(requests[0].body.preserve_unselected,false);
+    const apply=generated.applyToOriginal();
+    assert.equal(requests[2].body.preserve_unselected,true);
+    requests[2].resolve({ok:true,json:async()=>({yaml:'full original',filename:'original.yaml',url:'/original.yaml'})});await apply;
+    assert.equal(generated.applyingToOriginal,true);
+    const originalHref=context.window.location.href;
+    generated.importToClash();assert.equal(context.window.location.href,originalHref);
+    let copied='';context.navigator={clipboard:{writeText:async text=>{copied=text;}}};
+    await generated.copyYaml();assert.equal(copied,'full original');assert.equal(generated.exportCopied,true);
     generated.exportThreshold=10;assert.equal(generated.exportReady,false);
     const previousHref=context.window.location.href;generated.importToClash();assert.equal(context.window.location.href,previousHref);
     generated.exportThreshold='';await generated.refreshExport();assert(generated.exportError.includes('阈值'));assert.equal(generated.exportReady,false);

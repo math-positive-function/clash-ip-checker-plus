@@ -60,6 +60,19 @@ class Routes(unittest.TestCase):
         status,data=asyncio.run(request("/api/export-script",{"node_ids":[]}))
         self.assertEqual(status,400)
 
+    def test_apply_export_keeps_entire_original_and_does_not_touch_client_files(self):
+        import copy,yaml
+        original=copy.deepcopy(state.original_yaml)
+        status,data=asyncio.run(request('/api/export',{
+            'node_ids':[1],'preserve_unselected':True,'risk_threshold':20}))
+        self.assertEqual(status,200)
+        config=yaml.safe_load(data['yaml'])
+        self.assertEqual(len(config['proxies']),len(original['proxies']))
+        self.assertEqual(config['proxies'][1]['name'],state.nodes[1]['name'])
+        self.assertEqual(config['proxies'][0],original['proxies'][0])
+        self.assertEqual(state.original_yaml,original)
+        self.assertEqual(len(list(Path(self.exports.name).glob('*.yaml'))),1)
+
     def test_threshold_is_applied_and_old_export_snapshot_is_unchanged(self):
         import yaml
         files=[]

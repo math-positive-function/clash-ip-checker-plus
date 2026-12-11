@@ -52,6 +52,8 @@ function app() {
         exportFilename: '',
         exportUrl: '',
         exportKind: 'yaml',
+        exportPurpose: 'original',
+        exportCopied: false,
         exportProfileName: '节点检测结果',
         exportThreshold: 20,
         exportAppliedThreshold: null,
@@ -108,7 +110,7 @@ function app() {
                 const response = await fetch('/health');
                 if (!response.ok) return;
                 this.runtimeInfo = await response.json();
-                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261209-dns-route-dependencies';
+                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261211-original-subscription';
                 this.runtimeReady = true;
             } catch (error) { console.error('Could not read runtime settings', error); }
         },
@@ -213,6 +215,8 @@ function app() {
             this.exportFilename = '';
             this.exportUrl = '';
             this.exportKind = 'yaml';
+            this.exportPurpose = 'original';
+            this.exportCopied = false;
             this.exportRevision++;
             this.exportAppliedThreshold = null;
             this.isExporting = false;
@@ -578,8 +582,10 @@ function app() {
             return !this.isExporting && !this.exportError && this.groupThreshold !== null && this.exportAppliedThreshold === this.groupThreshold && !!this.exportedYaml;
         },
 
-        exportYaml() { return this.generateExport('yaml', true); },
-        exportScript() { return this.generateExport('script', true); },
+        get applyingToOriginal() { return this.exportKind === 'yaml' && this.exportPurpose === 'original'; },
+        applyToOriginal() { this.exportPurpose = 'original'; return this.generateExport('yaml', true); },
+        exportYaml() { this.exportPurpose = 'snapshot'; return this.generateExport('yaml', true); },
+        exportScript() { this.exportPurpose = 'snapshot'; return this.generateExport('script', true); },
         refreshExport() { return this.generateExport(this.exportKind); },
 
         async generateExport(kind, open = false) {
@@ -591,6 +597,7 @@ function app() {
             const threshold = this.groupThreshold;
             const revision = ++this.exportRevision;
             this.exportError = '';
+            this.exportCopied = false;
             this.isExporting = false;
             this.exportAppliedThreshold = null;
             if (threshold === null) { this.exportError = '分组阈值必须是 0～100 之间的数字'; return; }
@@ -602,7 +609,8 @@ function app() {
             try {
                 const response = await fetch(kind === 'script' ? '/api/export-script' : '/api/export', {
                     method: 'POST', headers: {'Content-Type': 'application/json'}, signal: controller.signal,
-                    body: JSON.stringify({node_ids: this.selected, profile_name: this.exportDisplayName, risk_threshold: threshold})
+                    body: JSON.stringify({node_ids: this.selected, profile_name: this.exportDisplayName,
+                        risk_threshold: threshold, preserve_unselected: this.applyingToOriginal})
                 });
                 const data = await response.json();
                 if (revision !== this.exportRevision || threshold !== this.groupThreshold) return;
@@ -649,16 +657,19 @@ function app() {
 
         async copyYaml() {
             if (!this.exportReady) return;
+            const revision = this.exportRevision;
             try {
                 await navigator.clipboard.writeText(this.exportedYaml);
-                alert('已复制到剪贴板');
+                if (revision !== this.exportRevision) return;
+                this.exportCopied = true;
+                if (!this.applyingToOriginal) alert('已复制到剪贴板');
             } catch (e) {
                 alert('复制失败');
             }
         },
 
         importToClash() {
-            if (!this.exportReady) return;
+            if (!this.exportReady || this.applyingToOriginal) return;
             if (!this.exportUrl) {
                 alert('未找到导出链接');
                 return;

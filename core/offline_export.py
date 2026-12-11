@@ -92,11 +92,22 @@ def profile_name(value):
     return name
 
 
-def checked_config(document,nodes,threshold=DEFAULT_RISK_THRESHOLD):
+def checked_config(document,nodes,threshold=DEFAULT_RISK_THRESHOLD,*,preserve_unselected=False):
     """Export labelled nodes and the same risk groups as the offline extension."""
     # ruamel's comment tokens retain parser buffers. Deepcopying a large annotated
     # subscription can take minutes; generated exports only need configuration data.
     config=json.loads(json.dumps(document,ensure_ascii=False))
+    if preserve_unselected:
+        selected={node['original_name']:node for node in nodes}
+        originals={proxy['name'] for proxy in config.get('proxies',[])}
+        if set(selected)-originals:
+            raise ValueError('检测结果与原订阅不匹配，请重新导入原订阅并检测')
+        # Applying to an existing subscription must keep every original node,
+        # including skipped and unchecked ones, plus their routing dependencies.
+        nodes=[selected.get(proxy['name'],{
+            'original_name':proxy['name'],'name':proxy['name'],
+            'proxy_config':proxy,'score':None,'risk':'','error':'',
+        }) for proxy in config.get('proxies',[])]
     definitions=group_definitions(threshold)
     nodes=[{**node,'name':node['name'] if score_of(node) is not None else node['original_name']} for node in nodes]
     names={node['original_name']:node['name'] for node in nodes}

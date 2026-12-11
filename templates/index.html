@@ -160,8 +160,9 @@
 
                 <div class="results-actions"><button class="small secondary" @click="exportScript" :disabled="selected.length===0 || isRunning">导出离线扩展 JS</button>
 
-                    <button class="small" @click="exportYaml" :disabled="selected.length === 0">
-                        📥 导出选中 (<span x-text="selected.length"></span>)
+                    <button class="small secondary" @click="exportYaml" :disabled="selected.length === 0 || isRunning">导出独立副本</button>
+                    <button class="small" @click="applyToOriginal" :disabled="selected.length === 0 || isRunning">
+                        应用到原订阅 (<span x-text="selected.length"></span>)
                     </button>
                 </div>
             </div>
@@ -248,28 +249,41 @@
             <article>
                 <header>
                     <button aria-label="Close" class="close" @click="$refs.exportModal.close()"></button>
-                    <h3 x-text="exportKind==='script'?'导出离线扩展 JS':'导出 YAML'"></h3>
+                    <h3 x-text="applyingToOriginal?'应用到原订阅':exportKind==='script'?'导出离线扩展 JS':'导出独立副本'"></h3>
                 </header>
                 <!-- CodeMirror container for syntax highlighting -->
-                <label>配置名称<input type="text" x-model="exportProfileName" maxlength="80" placeholder="节点检测结果"></label>
+                <label x-show="!applyingToOriginal">配置名称<input type="text" x-model="exportProfileName" maxlength="80" placeholder="节点检测结果"></label>
                 <label>低风险分组阈值（风控 %）<input type="number" min="0" max="100" step="any" x-model.number="exportThreshold" @input.debounce.250ms="refreshExport"></label>
                 <small x-text="groupThreshold === null ? '请输入 0～100 之间的数字。' : `低风险：有效评分 <${groupThreshold}%；日常：评分 ≥${groupThreshold}%、失败及未检测。修改阈值自动更新预览。`"></small>
-                <small x-show="exportKind==='yaml'">点击“导入Clash”添加本次检测快照；关闭检测程序后节点仍可用，刷新本地订阅需启动程序。下载 YAML 可导入 Clash 本地配置。</small>
+                <div x-show="applyingToOriginal">
+                    <p>保留同一个订阅和原订阅链接。勾选的节点应用检测结果；未勾选、未检测的节点也会保留。</p>
+                    <ol>
+                        <li>点击下方“复制配置”。</li>
+                        <li>在 Clash Verge 的“订阅”页，右键本轮检测对应的原订阅，选择“编辑文件”。</li>
+                        <li>Ctrl+A 全选，Ctrl+V 粘贴，保存；正在使用该订阅时会重新应用。</li>
+                    </ol>
+                    <small>这是本轮导入的配置快照。若原订阅已更新，请重新导入并检测后再粘贴。下次更新订阅会恢复机场配置，之后重新检测并应用即可。</small>
+                    <p x-show="exportCopied" role="status">已复制。请到原订阅的“编辑文件”中粘贴保存；无需新建或导入订阅。</p>
+                </div>
+                <small x-show="exportKind==='yaml' && !applyingToOriginal">“新增独立订阅”会额外创建一份检测快照；关闭检测程序后节点仍可用。需要只保留一份订阅时，请使用“应用到原订阅”。</small>
                 <small x-show="exportKind==='script'">JS 追加到原订阅扩展脚本末尾，可关闭检测程序并继续更新原订阅。失败及新增节点保留原名，归入日常组。</small>
                 <p x-show="isExporting">正在生成…</p><p class="error-message" x-show="exportError" x-text="exportError"></p>
-                <div id="export-editor" style="margin-bottom: 1rem;"></div>
+                <details :open="!applyingToOriginal" @toggle="if ($event.target.open && exportEditor) exportEditor.refresh()">
+                    <summary x-text="exportKind==='script'?'查看完整脚本':'查看完整配置'"></summary>
+                    <div id="export-editor" style="margin-bottom: 1rem;"></div>
+                </details>
                 <footer>
                     <div class="export-actions">
                         <button class="small secondary" @click="downloadYaml" :disabled="!exportReady" x-text="exportKind==='yaml'?'💾 下载 YAML（离线）':'💾 下载离线 JS'"></button>
-                        <button class="small secondary" @click="copyYaml" :disabled="!exportReady">📋 复制</button>
-                        <button x-show="exportKind==='yaml'" class="export-main" @click="importToClash" :disabled="!exportReady">导入Clash</button>
+                        <button class="small" :class="{'export-main': applyingToOriginal, secondary: !applyingToOriginal}" @click="copyYaml" :disabled="!exportReady" x-text="applyingToOriginal?'📋 复制配置':'📋 复制'"></button>
+                        <button x-show="exportKind==='yaml' && !applyingToOriginal" class="export-main" @click="importToClash" :disabled="!exportReady">新增独立订阅</button>
                     </div>
                 </footer>
             </article>
         </dialog>
     </main>
 
-    <script src="/static/js/app.js?v=20261209-original-sources-wide"></script>
+    <script src="/static/js/app.js?v=20261211-original-subscription"></script>
 </body>
 
 </html>

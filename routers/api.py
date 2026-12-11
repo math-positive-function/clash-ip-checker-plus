@@ -491,7 +491,8 @@ def export_yaml(request: ExportRequest):
     if not selected_nodes:
         raise HTTPException(status_code=400, detail="请选择要导出的节点")
     
-    try:export_data=checked_config(state.original_yaml,selected_nodes,request.risk_threshold)
+    try:export_data=checked_config(state.original_yaml,selected_nodes,request.risk_threshold,
+                                   preserve_unselected=request.preserve_unselected)
     except ValueError as error:raise HTTPException(400,str(error)) from error
     
     # Generate YAML
