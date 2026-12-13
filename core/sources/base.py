@@ -3,6 +3,8 @@ import asyncio
 import ipaddress
 import socket
 from curl_cffi.curl import ffi, lib
+from curl_cffi import CurlOpt
+from curl_cffi.requests import AsyncSession
 from typing import Dict, Optional
 
 REQUEST_TIMEOUT = 20
@@ -14,8 +16,8 @@ BROWSER_NODE_TIMEOUT = 90
 
 def failure(source, message, *, retryable=False, kind="source"):
     return {
-        "pure_emoji": "❓", "shared_emoji": "❓", "ip_attr": "未知", "ip_src": "未知",
-        "pure_score": "❓", "shared_users": "N/A", "full_string": "",
+        "pure_emoji": "❓", "ip_attr": "未知", "ip_src": "未知",
+        "pure_score": "❓", "full_string": "",
         "ip": "❓", "source": source, "error": message, "retryable": retryable, "error_kind": kind,
     }
 
@@ -56,6 +58,25 @@ class BaseCheckSource(abc.ABC):
         mapping=lib.curl_slist_append(ffi.NULL,f'{host}:443:{address}:443'.encode())
         if mapping==ffi.NULL:raise MemoryError('无法创建 IPv4 连接设置')
         return mapping
+
+    async def _check_api(self, source, host, url, proxy):
+        try:
+            address = await self._ipv4(host)
+        except Exception as error:
+            return failure(source, f'{host} IPv4 入口解析失败：{str(error) or type(error).__name__}', kind='dns')
+        mapping = None
+        try:
+            mapping = self._mapping(host, address)
+            proxies = {"http": proxy, "https": proxy} if proxy else None
+            async with AsyncSession(proxies=proxies, curl_options={CurlOpt.CONNECT_TO: mapping},
+                                    impersonate="chrome", timeout=REQUEST_TIMEOUT, trust_env=False) as session:
+                response = await session.get(url, allow_redirects=False)
+                return self._parse(response)
+        except Exception as error:
+            return request_failure(source, error)
+        finally:
+            if mapping is not None:
+                lib.curl_slist_free_all(mapping)
 
     def get_emoji(self, percentage_str):
         try:

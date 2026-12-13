@@ -15,7 +15,7 @@ function app() {
             clash_api_url: 'http://127.0.0.1:9097',
             clash_api_secret: '',
             // 可选配置
-            source: 'ippure',
+            source: 'xbuding',
             fallback: true,
             output_suffix: '_checked',
             selector_name: 'GLOBAL',
@@ -35,6 +35,8 @@ function app() {
         runtimeInfo: null,
         runtimeReady: false,
         runtimeNeedsRestart: false,
+        ipx: null,
+        ipxRequest: null,
         showProgress: false,
         progress: 0,
         total: 0,
@@ -110,7 +112,7 @@ function app() {
                 const response = await fetch('/health');
                 if (!response.ok) return;
                 this.runtimeInfo = await response.json();
-                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261211-original-subscription';
+                this.runtimeNeedsRestart = this.runtimeInfo.revision !== '20261213-routed-dns';
                 this.runtimeReady = true;
             } catch (error) { console.error('Could not read runtime settings', error); }
         },
@@ -192,6 +194,7 @@ function app() {
         },
 
         resetResults() {
+            this.closeIpx();
             this.clientRevision++;
             if (this.eventSource) this.eventSource.close();
             this.eventSource = null;
@@ -226,8 +229,8 @@ function app() {
         },
 
         get fallbackDescription() {
-            const primary = this.config.source === 'ippure' ? 'IPPure' : 'Ping0';
-            const secondary = this.config.source === 'ippure' ? 'Ping0' : 'IPPure';
+            const primary = this.config.source === 'ippure' ? 'IPPure' : 'XBuding';
+            const secondary = this.config.source === 'ippure' ? 'XBuding' : 'IPPure';
             return this.config.fallback
                 ? `所有节点同时查询 ${primary} 和 ${secondary}；优先采用 ${primary}，它失败时才采用 ${secondary}。两家分数不合并；统一数据源对比时请关闭备用。`
                 : `当前只查询 ${primary}；勾选后会同时查询 ${secondary} 作备用。`;
@@ -252,7 +255,7 @@ function app() {
                 const record = this.nodes.find(node => Object.keys(node.source_details || {}).length);
                 if (record && !data.policy) {
                     const sources = Object.keys(record.source_details);
-                    if (sources[0] === 'ping0' || sources[0] === 'ippure') this.config.source = sources[0];
+                    if (sources[0] === 'xbuding' || sources[0] === 'ippure') this.config.source = sources[0];
                     this.config.fallback = sources.length > 1;
                 }
                 if (this.isRunning) this.connectSSE();
@@ -538,27 +541,57 @@ function app() {
             return 'risk-black';
         },
 
-        // Shared users color class (Matches Python logic: <=10, <=100, <=1000, <=10000, >10000)
-        getSharedClass(shared) {
-            if (!shared || shared === 'N/A' || shared === '❓') return '';
+        closeIpx() {
+            this.ipxRequest?.abort();
+            this.ipxRequest = null;
+            this.ipx = null;
+            if (this.$refs?.ipxModal?.open) this.$refs.ipxModal.close();
+        },
 
-            // Extract numbers from string (e.g. "100-500" -> [100, 500])
-            const nums = String(shared).match(/\d+/g);
-            if (!nums || nums.length === 0) return '';
-
-            // Use the upper bound (last number) logic
-            let upper = parseInt(nums[nums.length - 1]);
-
-            // If contains '+', increment to push to next category (e.g. 10000+ -> 10001 -> Black)
-            if (String(shared).includes('+')) {
-                upper += 1;
+        async reviewIpx(node) {
+            const ip = node.ip;
+            if (this.ipVersion(ip) !== 'IPv4') return;
+            this.ipxRequest?.abort();
+            const controller = new AbortController();
+            this.ipxRequest = controller;
+            this.ipx = {ip, loading: true};
+            if (!this.$refs.ipxModal.open) this.$refs.ipxModal.showModal();
+            const timer = setTimeout(() => controller.abort(), 15000);
+            try {
+                const response = await fetch('https://ipx.al/api/report/' + ip, {
+                    signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer'
+                });
+                if (!response.ok) throw new Error('IPX 返回 HTTP ' + response.status);
+                const data = await response.json();
+                if (this.ipxRequest !== controller) return;
+                this.ipx = this.parseIpx(data, ip);
+            } catch (error) {
+                if (this.ipxRequest === controller) {
+                    this.ipx = {ip, error: error.name === 'AbortError' ? 'IPX 查询超时' : error.message};
+                }
+            } finally {
+                clearTimeout(timer);
+                if (this.ipxRequest === controller) this.ipxRequest = null;
             }
+        },
 
-            if (upper <= 10) return 'shared-green';
-            if (upper <= 100) return 'shared-yellow';
-            if (upper <= 1000) return 'shared-orange';
-            if (upper <= 10000) return 'shared-red';
-            return 'shared-black';
+        parseIpx(data, ip) {
+            if (data?.ip !== ip) throw new Error('IPX 报告与节点出口不一致');
+            const h = data.health;
+            const valid = v => Number.isFinite(v) && v >= 0 && v <= 100;
+            if (!valid(h?.score)) throw new Error('IPX 未提供有效的健康分');
+            const types = {isp:'家宽', mobile:'移动', edu:'教育网', business:'企业', hosting:'机房', pseudo:'疑似伪家宽'};
+            const native = {native:'原生', broadcast:'广播'};
+            const human = data.network?.humanPct;
+            const items = Array.isArray(h.items) ? h.items : [];
+            return {
+                ip, score: h.score, grade: h.grade || '', ceiling: valid(h.ceiling) ? h.ceiling : '—',
+                location: [data.location?.country, data.location?.city, data.asn && 'AS' + data.asn, data.org].filter(Boolean).join(' · '),
+                type: types[data.type?.verdict || h.ipType] || '未知', native: native[data.native?.verdict] || '未知',
+                human: valid(human) ? human + '%' : '暂无数据', lowCoverage: h.coverage?.low === true,
+                items: items.filter(item => typeof item?.label === 'string').map(item => item.label +
+                    (Number.isFinite(item.pts) && item.pts ? '（扣 ' + Math.abs(item.pts) + ' 分）' : ''))
+            };
         },
 
         // Export

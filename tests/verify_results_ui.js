@@ -7,6 +7,27 @@ const row=(id,risk,status='✅')=>({id,risk,ip:'203.0.113.1',source:'ippure',sta
 
 async function main(){
     const a=make();
+    assert.equal(a.config.source,'xbuding');
+    const ipxData={ip:'203.0.113.1',health:{score:55,ceiling:55,grade:'一般',coverage:{low:true},items:[{label:'DNSBL 命中 0/13',pts:0}]},
+        type:{verdict:'hosting'},native:{verdict:'native'},network:{humanPct:null}};
+    const report=a.parseIpx(ipxData,ipxData.ip);
+    assert.equal(report.score,55);assert.equal(report.ceiling,55);assert.equal(report.type,'机房');
+    assert.equal(report.human,'暂无数据');assert.equal(report.lowCoverage,true);
+    assert.throws(()=>a.parseIpx(ipxData,'203.0.113.2'),/不一致/);
+    assert.throws(()=>a.parseIpx({...ipxData,health:{score:null}},ipxData.ip),/健康分/);
+    const review=make(),original=row(0,'26%');
+    review.$refs={ipxModal:{showModal(){this.open=true;},close(){this.open=false;}}};
+    context.fetch=async url=>{
+        assert.equal(url,'https://ipx.al/api/report/203.0.113.1');
+        return {ok:true,json:async()=>ipxData};
+    };
+    await review.reviewIpx(original);
+    assert.equal(review.ipx.score,55);assert.equal(original.risk,'26%');
+    let finishReview;
+    context.fetch=()=>new Promise(done=>finishReview=done);
+    const pendingReview=review.reviewIpx(original);
+    review.closeIpx();finishReview({ok:true,json:async()=>ipxData});await pendingReview;
+    assert.equal(review.ipx,null);
     assert.equal(a.config.concurrency,8);assert.equal(a.exportThreshold,20);
     assert.equal(a.lowRiskThreshold,35);
     a.nodes=[row(0,'0%'),row(1,'85%'),{...row(2,'20%'),error:'timeout'},row(3,'' ,'pending'),row(4,'','checking')];

@@ -4,7 +4,7 @@ import aiohttp
 from typing import Optional, Dict
 
 # Strategies
-from .sources.ping0 import Ping0Source
+from .sources.xbuding import XBudingSource
 from .sources.ippure import IPPureSource
 from .sources.browser import BrowserSource, BrowserUnavailableError
 from .sources.base import (failure, request_failure, NODE_TIMEOUT, REQUEST_ATTEMPTS,
@@ -15,7 +15,7 @@ class IPChecker:
         self._headless = headless
         
         # Components
-        self.ping0 = Ping0Source(resolver=resolver)
+        self.xbuding = XBudingSource(resolver=resolver)
         self.ippure = IPPureSource(resolver=resolver)
         self.browser_source = BrowserSource(headless=headless)
         
@@ -90,20 +90,20 @@ class IPChecker:
         except asyncio.TimeoutError:
             return failure('ippure',f'网页检测超过 {timeout/1000:g} 秒，未取得有效评分',kind='timeout')
 
-    async def check_fast(self, proxy=None, source="ping0", fallback=True):
+    async def check_fast(self, proxy=None, source="xbuding", fallback=True):
         """Parallel sources for ONE fixed node; never parallelize selector changes."""
         try:
             return await asyncio.wait_for(self._check_fast_impl(proxy, source, fallback), timeout=NODE_TIMEOUT)
         except asyncio.TimeoutError:
             return failure("timeout", f"该节点检测超过 {NODE_TIMEOUT} 秒，已取消全部检测请求", kind="timeout")
 
-    async def _check_fast_impl(self, proxy=None, source="ping0", fallback=True):
-        sources = {"ping0": self.ping0, "ippure": self.ippure}
+    async def _check_fast_impl(self, proxy=None, source="xbuding", fallback=True):
+        sources = {"xbuding": self.xbuding, "ippure": self.ippure}
         if source not in sources:
             return failure("failed", f"不支持的检测源：{source}")
         names = [source]
         if fallback:
-            names.append("ippure" if source == "ping0" else "ping0")
+            names.append("ippure" if source == "xbuding" else "xbuding")
 
         async def run(name):
             return await self._with_retry(name,lambda: sources[name].check(proxy))

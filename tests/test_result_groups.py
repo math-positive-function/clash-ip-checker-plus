@@ -10,6 +10,7 @@ from unittest.mock import patch,AsyncMock
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from core.result_summary import result_group,summarize,measurement_policy
+from core.clash_api import DNS_TIMEOUT
 from core.sources.base import (REQUEST_TIMEOUT,NODE_TIMEOUT,REQUEST_ATTEMPTS,RETRY_DELAY,
                                BROWSER_ATTEMPT_TIMEOUT,BROWSER_NODE_TIMEOUT)
 from schemas import StartRequest,RecheckRequest
@@ -23,10 +24,10 @@ class OutcomeTests(unittest.TestCase):
     def test_policy_ignores_scheduler_but_keeps_measurement_rules(self):
         first={'execution_mode':'parallel','fast_mode':True,'source':'ippure','concurrency':1}
         self.assertEqual(measurement_policy(first),measurement_policy({**first,'concurrency':8}))
-        self.assertNotEqual(measurement_policy(first),measurement_policy({**first,'source':'ping0'}))
+        self.assertNotEqual(measurement_policy(first),measurement_policy({**first,'source':'xbuding'}))
         self.assertNotEqual(measurement_policy(first),measurement_policy({**first,'execution_mode':'serial'}))
     def test_counts_separate_outcome_from_risk_and_unfinished_nodes(self):
-        rows=[success(0),success(85),{**success(25),'ip':'2001:db8::1','source':'ping0'},
+        rows=[success(0),success(85),{**success(25),'ip':'2001:db8::1','source':'xbuding'},
               {**success(),'error':'timeout'},{**success(),'risk':'❓'},
               {'status':'pending'},{'status':'checking'}]
         self.assertEqual([result_group(n) for n in rows],['success','success','success','failed','failed','pending','checking'])
@@ -41,7 +42,7 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(REQUEST_TIMEOUT,20)
         self.assertEqual(NODE_TIMEOUT,60)
         self.assertEqual((REQUEST_ATTEMPTS,RETRY_DELAY),(2,2))
-        self.assertGreater(NODE_TIMEOUT,REQUEST_ATTEMPTS*(REQUEST_TIMEOUT+5)+RETRY_DELAY)
+        self.assertGreater(NODE_TIMEOUT,REQUEST_ATTEMPTS*(REQUEST_TIMEOUT+DNS_TIMEOUT)+RETRY_DELAY)
         self.assertGreater(BROWSER_NODE_TIMEOUT,REQUEST_ATTEMPTS*BROWSER_ATTEMPT_TIMEOUT+RETRY_DELAY)
 
     def test_ui_outcomes_reset_and_event_isolation(self):
@@ -58,7 +59,7 @@ class RunIsolationTests(unittest.IsolatedAsyncioTestCase):
         state.nodes=[{'id':0,'original_name':'node','name':'node'}]
         state.run_config={'execution_mode':'parallel','source':'ippure','fast_mode':True}
         with patch('routers.api.recheck_parallel',new=AsyncMock()) as check:
-            for config in ({**state.run_config,'source':'ping0'},{**state.run_config,'execution_mode':'serial'}):
+            for config in ({**state.run_config,'source':'xbuding'},{**state.run_config,'execution_mode':'serial'}):
                 with self.assertRaises(HTTPException) as error:await api.recheck_node(0,RecheckRequest(config=config))
                 self.assertEqual(error.exception.status_code,400)
             check.assert_not_awaited()

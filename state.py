@@ -35,7 +35,7 @@ class AppState:
         self.total=len(proxies)
         self.nodes=[{
             'id':index,'original_name':proxy['name'],'name':proxy['name'],
-            'ip':'...','risk':'','error':'','shared':'','type':'','native':'','source':'',
+            'ip':'...','risk':'','error':'','human':'','bot':'','purity':None,'report':{},'type':'','native':'','source':'',
             'status':'pending','proxy_config':proxy,
         } for index,proxy in enumerate(proxies)]
 

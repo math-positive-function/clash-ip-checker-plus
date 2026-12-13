@@ -296,7 +296,7 @@ td:last-child {
     color: #f87171;
 }
 
-/* Risk & Shared Badges */
+/* Risk Badges */
 .risk-white {
     color: #f1f5f9;
     opacity: 0.7;
@@ -323,8 +323,7 @@ td:last-child {
     text-shadow: 0 0 8px rgba(248, 113, 113, 0.4);
 }
 
-.risk-black,
-.shared-black {
+.risk-black {
     color: #fff;
     background: linear-gradient(135deg, #7f1d1d 0%, #000000 100%);
     height: 22px;
@@ -339,22 +338,6 @@ td:last-child {
     vertical-align: middle;
     letter-spacing: 0.5px;
     white-space: nowrap;
-}
-
-.shared-green {
-    color: #34d399;
-}
-
-.shared-yellow {
-    color: #facc15;
-}
-
-.shared-orange {
-    color: #fb923c;
-}
-
-.shared-red {
-    color: #f87171;
 }
 
 .editable:hover {

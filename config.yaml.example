@@ -1,6 +1,6 @@
 #-------------------核心配置-----------------
 # 极速模式 (True/False)
-# True: 使用 API 直接检测，速度快但不包含 Bot 比例
+# True: 使用 API 直接检测，XBuding 可返回 ASN 人机流量
 # False: 使用浏览器模拟检测，包含 Bot 比例，速度较慢
 fast_mode: True
 
@@ -16,11 +16,11 @@ clash_api_secret: ""
 
 #-------------------可选配置-----------------
 
-# 优先数据源 (ping0 或 ippure), 默认 ping0
-source: "ping0"
+# 优先数据源 (xbuding 或 ippure), 默认 xbuding
+source: "xbuding"
 
 # 是否允许降级 (True/False), 默认 True
-# True: 主源失败时尝试备用源
+# True: 同时查询两家，首选失败时采用备用结果
 fallback: true
 
 

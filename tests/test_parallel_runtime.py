@@ -12,6 +12,31 @@ from core.parallel_runtime import ParallelRuntime, dependency_groups, worker_cou
 from core.parallel_batch import run_parallel
 
 class RuntimeChecks(unittest.TestCase):
+    def test_routed_dns_only_adds_resolvers_for_public_check_hosts(self):
+        import copy
+        direct = ['https://dns.example/dns-query']
+        routed = ['https://upstream.example/dns-query']
+        document = {'dns': {'respect-rules': True, 'nameserver': routed,
+                            'proxy-server-nameserver': direct,
+                            'nameserver-policy': {'geosite:cn,private': direct, '+.node.example': direct}}}
+        original = copy.deepcopy(document)
+        dns = runtime_dns(document)
+        self.assertEqual(dns['nameserver-policy'], {
+            '+.node.example': direct, 'ip.xbuding.com': routed + direct,
+            'my.ippure.com': routed + direct})
+        self.assertEqual(dns['proxy-server-nameserver'], direct)
+        self.assertEqual(dns['nameserver'], routed)
+        self.assertEqual(document, original)
+        document['dns']['respect-rules'] = False
+        self.assertEqual(runtime_dns(document)['nameserver-policy'], {'+.node.example': direct})
+
+    def test_existing_check_host_policies_take_precedence(self):
+        policies = {'+.xbuding.com': ['1.1.1.1'], 'my.ippure.com': ['8.8.8.8']}
+        dns = runtime_dns({'dns': {'respect-rules': True, 'nameserver': ['1.1.1.1'],
+                                   'proxy-server-nameserver': ['223.5.5.5'],
+                                   'nameserver-policy': policies}})
+        self.assertEqual(dns['nameserver-policy'], policies)
+
     def test_dns_preserves_private_resolvers_without_geodata_dependencies(self):
         import copy
         document={'dns':{
@@ -124,6 +149,14 @@ class BatchChecks(unittest.IsolatedAsyncioTestCase):
             async with ParallelRuntime(document,proxies,{'concurrency':1,'mihomo_path':core}) as runtime:
                 self.assertEqual(await runtime.controller.resolve_ipv4('probe.invalid'),'1.1.1.1')
                 self.assertTrue(seen)
+            # The only working server is the subscription's bootstrap resolver.
+            # The normal routed resolver cannot be reached in the isolated core.
+            document['dns'] = {'respect-rules': True,
+                               'nameserver': ['tcp://127.0.0.1:1'],
+                               'proxy-server-nameserver': [f'tcp://127.0.0.1:{port}']}
+            async with ParallelRuntime(document,proxies,{'concurrency':1,'mihomo_path':core}) as runtime:
+                for host in ('ip.xbuding.com','my.ippure.com'):
+                    self.assertEqual(await runtime.controller.resolve_ipv4(host),'1.1.1.1')
         finally:server.close();await server.wait_closed()
 
     async def test_real_core_starts_without_geodata_download(self):
@@ -227,7 +260,7 @@ class BatchChecks(unittest.IsolatedAsyncioTestCase):
         proxies=[{'name':'A'},{'name':'B'}]
         state=SimpleNamespace(original_yaml={'proxies':proxies},is_running=True,nodes=[{},{}],progress=0,events=[],active_runtime=None)
         with patch('core.parallel_batch.ParallelRuntime',Runtime),patch('core.parallel_batch.IPChecker',Checker):
-            await run_parallel(state,proxies,{'fast_mode':False,'source':'ping0'})
+            await run_parallel(state,proxies,{'fast_mode':False,'source':'xbuding'})
         self.assertEqual([row['bot'] for row in state.nodes],['12%','34%'])
         self.assertEqual([row['status'] for row in state.nodes],['✅','✅'])
         for checker in checkers:

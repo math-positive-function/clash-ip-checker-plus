@@ -1,6 +1,9 @@
+import asyncio
 import aiohttp
 import urllib.parse
 import ipaddress
+
+DNS_TIMEOUT = 6  # Allow Mihomo's 5-second upstream deadline to report its cause.
 
 class ClashController:
     def __init__(self, api_url, secret=""):
@@ -13,9 +16,22 @@ class ClashController:
 
     async def resolve_ipv4(self, host):
         async with aiohttp.ClientSession(headers=self.headers,trust_env=False) as session:
-            async with session.get(self.api_url+'/dns/query',params={'name':host,'type':'A'},timeout=5) as response:
-                if response.status!=200:raise RuntimeError(f'DNS 查询返回 HTTP {response.status}')
-                data=await response.json()
+            try:
+                async with session.get(self.api_url+'/dns/query',params={'name':host,'type':'A'},timeout=DNS_TIMEOUT) as response:
+                    if response.status!=200:
+                        # Never expose raw upstream URLs or credentials in the UI.
+                        body = (await response.text()).lower()
+                        reason = '请检查内核 DNS 配置'
+                        if any(term in body for term in ('deadline exceeded','timeout','timed out')):
+                            reason = '上游 DNS 超时，请检查解析器和分流设置'
+                        elif 'interface not found' in body:
+                            reason = 'DNS 指定的代理组或网络接口不存在'
+                        elif 'dns section is disabled' in body:
+                            reason = '内核未启用 DNS'
+                        raise RuntimeError(f'内核 DNS 查询返回 HTTP {response.status}，{reason}')
+                    data=await response.json()
+            except asyncio.TimeoutError as error:
+                raise RuntimeError('内核 DNS 查询超时，请检查解析器和分流设置') from error
         for answer in data.get('Answer',[]):
             try:
                 address=ipaddress.ip_address(answer.get('data',''))

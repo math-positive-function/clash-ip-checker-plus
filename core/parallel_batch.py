@@ -13,7 +13,8 @@ def node_result(index, proxy, result, primary):
         'ip':result.get('ip','❓'),'risk':result.get('pure_score','❓'),
         'error':result.get('error') or '',
         'checked_at':datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
-        'bot':result.get('bot_score','N/A'),'shared':result.get('shared_users','N/A'),
+        'bot':result.get('bot_score','N/A'),'human':result.get('human_score','N/A'),
+        'purity':result.get('purity'),'report':result.get('report',{}),
         'type':result.get('ip_attr','未知'),'native':result.get('ip_src','未知'),
         'source':result.get('source','unknown'),'source_details':result.get('source_details',{}),
         'status':'❌ 未取得评分' if result.get('error') else '✅' if result.get('source')==primary else '⚠️ 备用源',
@@ -22,7 +23,7 @@ def node_result(index, proxy, result, primary):
 
 async def run_parallel(state, proxies, config):
     fast_mode=config.get('fast_mode',True)
-    primary=config.get('source','ippure') if fast_mode else 'ippure'
+    primary=config.get('source','xbuding') if fast_mode else 'ippure'
     tasks=[]
     try:
         async with ParallelRuntime(state.original_yaml,proxies,config) as runtime:
@@ -89,7 +90,7 @@ async def recheck_parallel(document, proxy, config):
         checker=IPChecker(headless=config.get('headless',True),resolver=runtime.controller.resolve_ipv4)
         try:
             if config.get('fast_mode',True):
-                result=await checker.check_fast(entry['proxy_url'],config.get('source','ippure'),config.get('fallback',True))
+                result=await checker.check_fast(entry['proxy_url'],config.get('source','xbuding'),config.get('fallback',True))
             else:
                 result=await checker.check_browser(proxy=entry['proxy_url'])
         finally:

@@ -20,7 +20,7 @@ OUTPUT_SUFFIX = cfg.get('output_suffix', "_checked")
 FAST_MODE = cfg.get('fast_mode', True) 
 SKIP_KEYWORDS = cfg.get('skip_keywords', ["剩余", "重置", "到期", "有效期", "官网", "网址", "更新", "公告"])
 HEADLESS = cfg.get('headless', True)
-SOURCE = cfg.get('source', 'ping0')
+SOURCE = cfg.get('source', 'xbuding')
 FALLBACK = cfg.get('fallback', True)
 
 async def test_single_proxy(controller: ClashController, checker: IPChecker, proxy_name: str, selector: str, local_proxy: str, 
@@ -63,15 +63,14 @@ async def test_single_proxy(controller: ClashController, checker: IPChecker, pro
     ip_addr = res.get('ip', 'Unknown')
     p_score = res.get('pure_score', 'N/A')
     b_score = res.get('bot_score', 'N/A')
-    s_users = res.get('shared_users', 'N/A')
     
     print(f"  -> Result: {full_str}")
     
     details_str = f"  -> Details: IP: {ip_addr} | 污染度: {p_score}"
     if b_score != 'N/A':
         details_str += f" | Bot流量比: {b_score}"
-    if s_users != 'N/A':
-        details_str += f" | 共享人数: {s_users}"
+    if res.get("purity") is not None:
+        details_str += f" | 纯净度: {res['purity']}"
     print(details_str)
     
     return res

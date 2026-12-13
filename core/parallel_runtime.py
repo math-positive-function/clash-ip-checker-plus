@@ -16,6 +16,8 @@ import aiohttp
 import yaml
 from .clash_api import ClashController
 
+CHECK_HOSTS = ('ip.xbuding.com', 'my.ippure.com')
+
 def worker_count(config):
     value = config.get('concurrency', 8)
     if isinstance(value, bool):
@@ -44,6 +46,7 @@ def find_core(config):
 def runtime_dns(document):
     """Preserve resolvers without loading routing databases in a fresh core."""
     dns = copy.deepcopy(document.get('dns') or {})
+    routed = dns.get('respect-rules') is True
     dns.update({'enable':True,'listen':'','enhanced-mode':'redir-host',
                 'ipv6':False,'respect-rules':False})
     dns.setdefault('default-nameserver',['223.5.5.5','119.29.29.29'])
@@ -58,6 +61,19 @@ def runtime_dns(document):
         if isinstance(dns.get(key),dict):
             dns[key] = {domain:servers for domain,servers in dns[key].items()
                         if not needs_database(domain)}
+    # This core has no subscription rules (only MATCH,REJECT). A routed DoH
+    # upstream may therefore be unreachable. Race the subscription's bootstrap
+    # resolvers for the two public check hosts only, never for node domains.
+    primary = dns['nameserver']
+    bootstrap = dns['proxy-server-nameserver']
+    if (routed and isinstance(primary, list) and isinstance(bootstrap, list)
+            and primary and bootstrap and primary != bootstrap):
+        policies = dns.get('nameserver-policy') or {}
+        servers = primary + [server for server in bootstrap if server not in primary]
+        for host in CHECK_HOSTS:
+            if not any(_covers_host(key, host) for key in policies):
+                policies[host] = servers.copy()
+        dns['nameserver-policy'] = policies
     # Mihomo's default GeoIP fallback filtering also needs country.mmdb.
     filters = dns.get('fallback-filter') or {}
     filters['geoip'] = False
@@ -69,6 +85,18 @@ def runtime_dns(document):
     for key in ('fake-ip-filter','fake-ip-filter-mode','fake-ip-range','fake-ip-range6','fake-ip-ttl'):
         dns.pop(key,None)
     return dns
+
+
+def _covers_host(policy, host):
+    """Do not shadow explicit exact, suffix or wildcard policies."""
+    for pattern in str(policy).lower().split(','):
+        pattern = pattern.strip().rstrip('.')
+        if pattern.startswith(('+.', '*.')):
+            if host.endswith(pattern[1:]) or (pattern[0] == '+' and host == pattern[2:]):
+                return True
+        elif pattern == host or pattern == '*' or (pattern.startswith('.') and host.endswith(pattern)):
+            return True
+    return False
 
 
 def dependency_groups(document):

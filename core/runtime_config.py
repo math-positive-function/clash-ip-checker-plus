@@ -1,3 +1,3 @@
 WEB_HOST = "127.0.0.1"
 WEB_PORT = 38627
-APP_REVISION = "20261211-original-subscription"
+APP_REVISION = "20261213-routed-dns"

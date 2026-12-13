@@ -6,7 +6,7 @@ def measurement_policy(config):
     mode=config.get('execution_mode','parallel')
     fast=config.get('fast_mode',True)
     policy={'execution_mode':mode,'fast_mode':fast,
-            'source':config.get('source','ippure') if fast else 'ippure',
+            'source':config.get('source','xbuding') if fast else 'ippure',
             'fallback':config.get('fallback',True) if fast else False}
     if not fast:policy['headless']=config.get('headless',True)
     if mode=='serial':

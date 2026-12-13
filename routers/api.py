@@ -7,12 +7,11 @@ import json
 import copy
 import io
 import os
-import datetime
 import hashlib
 import re
 from urllib.parse import quote
 from pathlib import Path
-from core.offline_export import make_extension, checked_config, profile_name, result_name
+from core.offline_export import make_extension, checked_config, profile_name
 from core.selection_check import filter_nodes, validate_selection
 from core.parallel_runtime import ParallelRuntime
 from core.parallel_batch import run_parallel, recheck_parallel, node_result
@@ -43,7 +42,7 @@ async def _run_serial_check(proxies: List[Dict], config: Dict):
     api_secret = config.get("clash_api_secret", "")
     selector = config.get("selector_name", "GLOBAL")
     fast_mode = config.get("fast_mode", True)
-    source = config.get("source", "ippure")
+    source = config.get("source", "xbuding")
     fallback = config.get("fallback", True)
     headless = config.get("headless", True)
     
@@ -69,7 +68,7 @@ async def _run_serial_check(proxies: List[Dict], config: Dict):
             source='ippure'
         else:
             state.checker.ippure.resolver=controller.resolve_ipv4
-            state.checker.ping0.resolver=controller.resolve_ipv4
+            state.checker.xbuding.resolver=controller.resolve_ipv4
         # Set Global mode for testing
         previous_mode = await controller.get_mode()
         previous_proxies = await controller.get_proxies() or {}
@@ -134,23 +133,7 @@ async def _run_serial_check(proxies: List[Dict], config: Dict):
                 else:
                     result = await state.checker.check_browser(proxy=proxy_url)
             
-                node_data = {
-                    "id": i,
-                    "original_name": name,
-                    "name": result_name(name,result),
-                    "ip": result.get("ip", "❓"),
-                    "risk": result.get("pure_score", "❓"),
-                    "error": result.get("error") or "",
-                    "checked_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-                    "bot": result.get("bot_score", "N/A"),  # For non-fast mode
-                    "shared": result.get("shared_users", "N/A"),  # For fast mode
-                    "type": result.get("ip_attr", "❓"),
-                    "native": result.get("ip_src", "❓"),
-                    "source": result.get("source", "unknown"),
-                    "status": "❌ 未取得评分" if result.get("error") else "✅" if result.get("source") == source else "⚠️ 备用源",
-                    "source_details": result.get("source_details", {}),
-                    "proxy_config": proxy
-                }
+                node_data = node_result(i, proxy, result, source)
                 state.nodes[i] = node_data
             
                 # Push event
@@ -228,8 +211,8 @@ async def start_check(request: StartRequest):
     """Start node checking task"""
     if state.is_running or (state.task and not state.task.done()):
         raise HTTPException(status_code=409, detail="任务正在运行中")
-    if request.config.get('fast_mode', True) and request.config.get('source', 'ippure') not in ('ping0', 'ippure'):
-        raise HTTPException(400, '当前仅支持 Ping0 和 IPPure，请刷新页面后重新选择检测源')
+    if request.config.get('fast_mode', True) and request.config.get('source', 'xbuding') not in ('xbuding', 'ippure'):
+        raise HTTPException(400, '当前仅支持 XBuding 和 IPPure，请刷新页面后重新选择检测源')
     
     try:
         data = yaml.load(request.yaml_content)
@@ -367,7 +350,7 @@ async def recheck_node(node_id: int, request: RecheckRequest):
         state.is_running = True
         try:
             result = await recheck_parallel(state.original_yaml, target_node["proxy_config"], request.config)
-            row = node_result(node_id, target_node["proxy_config"], result, request.config.get("source", "ippure"))
+            row = node_result(node_id, target_node["proxy_config"], result, measurement_policy(request.config)["source"])
             state.nodes[target_index] = row
             state.events.append({"type": "update", "node": row})
             return {"status": "success", "node": row}
@@ -390,7 +373,7 @@ async def recheck_node(node_id: int, request: RecheckRequest):
     api_secret = config.get("clash_api_secret", "")
     selector = config.get("selector_name", "GLOBAL")
     fast_mode = config.get("fast_mode", True)
-    source = config.get("source", "ippure")
+    source = config.get("source", "xbuding")
     fallback = config.get("fallback", True)
     headless = config.get("headless", True)
     
@@ -417,7 +400,7 @@ async def recheck_node(node_id: int, request: RecheckRequest):
             source='ippure'
         else:
             state.checker.ippure.resolver=controller.resolve_ipv4
-            state.checker.ping0.resolver=controller.resolve_ipv4
+            state.checker.xbuding.resolver=controller.resolve_ipv4
         previous_mode = await controller.get_mode()
         previous_proxies = await controller.get_proxies() or {}
         previous_selected = previous_proxies.get(selector, {}).get("now")
@@ -443,22 +426,7 @@ async def recheck_node(node_id: int, request: RecheckRequest):
             result = await state.checker.check_browser(proxy=proxy_url)
         
         # 4. Update Node
-        node_data = target_node.copy()
-        node_data.update({
-            "name": result_name(original_name,result),
-            "ip": result.get("ip", "❓"),
-            "risk": result.get("pure_score", "❓"),
-                "error": result.get("error") or "",
-                "checked_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-            "bot": result.get("bot_score", "N/A"),
-            "shared": result.get("shared_users", "N/A"),
-            "type": result.get("ip_attr", "❓"),
-            "native": result.get("ip_src", "❓"),
-            "source": result.get("source", "unknown"),
-            "status": "❌ 未取得评分" if result.get("error") else "✅" if result.get("source") == source else "⚠️ 备用源",
-                "source_details": result.get("source_details", {}),
-        })
-        
+        node_data = node_result(node_id, target_node["proxy_config"], result, source)
         state.nodes[target_index] = node_data
         
         # 5. Push Event manually to trigger UI update

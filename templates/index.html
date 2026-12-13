@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Clash 节点检测器</title>
     <link rel="stylesheet" href="/static/vendor/pico.min.css">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261209-original-sources-wide">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261213-xbuding-ipx">
     <!-- CodeMirror for YAML syntax highlighting -->
     <link rel="stylesheet" href="/static/vendor/codemirror.min.css">
     <link rel="stylesheet"
@@ -58,7 +58,7 @@
                             <input type="checkbox" x-model="config.fast_mode">
                             极速模式（接口检测）
                         </label>
-                        <small class="source-help">勾选：直接通过接口检测，统一 IPv4，不读取 Bot 占比。不勾选：用本机浏览器打开 IPPure 网页，读取页面显示的风险、属性和 ASN Bot 占比；支持多节点并发，每个工作线程使用独立代理。浏览器检测更占内存，可降低并发数。本轮所有节点使用相同规则，单点重测不能临时更换规则。</small>
+                        <small class="source-help">极速模式使用 IPv4 接口，XBuding 可同时读取纯净度和 ASN 人机流量。关闭后使用本机浏览器读取 IPPure 网页，内存占用较高。单点重测沿用本轮规则。</small>
 
                         <small class="timeout-hint" x-text="timeoutDescription"></small>
                         <!-- Fast Mode Sub-options -->
@@ -67,7 +67,7 @@
                             <label style="margin-bottom: 0.5rem; font-size: 0.9em;">
                                 优先数据源
                                 <select x-model="config.source" style="margin-top: 0.2rem; padding: 0.4rem;">
-                                    <option value="ping0">Ping0（IPv4，含共享人数）</option>
+                                    <option value="xbuding">XBuding（风险、纯净度、人机流量）</option>
                                     <option value="ippure">IPPure（IPv4 风险评分）</option>
                                 </select>
                             </label>
@@ -182,7 +182,7 @@
                     <span class="visible-count" x-text="`当前显示 ${filteredNodes.length} / ${nodes.length} 个节点`"></span>
                     <small class="filter-error" x-show="riskFilterInvalid">筛选值请输入 0～100 之间的数字。</small>
                 </div>
-                <small>导出分为低风险和日常两组，阈值可在导出窗口修改；日常包含失败及未检测节点。筛选只改变显示，导出包含全部已选节点。名称首球表示风控；第二球为估算共享人数（Ping0）或 ASN Bot（网页），IPPure 接口只有首球。</small>
+                <small>筛选和分组按风控，越低越好。XBuding 纯净度越高越好。名称首球表示风控，第二球表示 ASN 机器人占比。点击 IPX 可用浏览器按该出口 IP 查询健康分，结果仅供复核。</small>
                 <button class="small secondary" @click="selectOnlyVisible" :disabled="!filteredNodes.length">仅选当前显示</button>
             </div>
 
@@ -193,10 +193,11 @@
                         <th>节点名</th>
                         <th>IP</th>
                         <th :aria-sort="riskSort === 'asc' ? 'ascending' : riskSort === 'desc' ? 'descending' : 'none'">风控 <span x-show="riskSort !== 'original'" x-text="riskSort === 'asc' ? '↑' : '↓'"></span></th>
-                        <th x-show="config.fast_mode">共享</th>
-                        <th x-show="!config.fast_mode" title="IPPure 页面的 ASN 人机流量统计，不是单个 IP 的共享人数">ASN Bot</th>
-                        <th>类型</th>
+                        <th title="仅 XBuding 提供，满分 100">纯净度</th>
+                        <th title="ASN 级流量统计，按人类和机器人占比显示">人类 / Bot</th>
+                        <th>属性 / 来源</th>
                         <th>数据源</th>
+                        <th>复核</th>
                         <th>操作</th>
                     </tr>
                 </thead>
@@ -209,6 +210,11 @@
                             <td>
                                 <span x-show="editingId !== node.id" x-text="node.name" @dblclick="startEdit(node)"
                                     class="editable"></span>
+                                <details class="node-error" x-show="node.source === 'xbuding' && node.report">
+                                    <summary x-text="[node.report?.asn, node.report?.countryCode, node.report?.city].filter(Boolean).join(' · ') || 'XBuding 详情'"></summary>
+                                    <div x-text="node.report?.org"></div>
+                                    <div x-text="[node.report?.ipType, ...(node.report?.flags || []), node.report?.cached ? '站点缓存' : ''].filter(Boolean).join(' · ')"></div>
+                                </details>
                                 <details x-show="node.error" class="node-error">
                                     <summary x-text="nodeErrorSummary(node)"></summary>
                                     <pre x-text="node.error"></pre>
@@ -218,15 +224,18 @@
                             </td>
                             <td><span x-text="node.ip"></span><small class="ip-version" x-show="ipVersion(node.ip)" x-text="ipVersion(node.ip)"></small></td>
                             <td><span :class="getRiskClass(node.risk)" x-text="node.risk"></span></td>
-                            <td x-show="config.fast_mode" :title="node.source === 'ippure' ? 'IPPure 不提供共享人数，N/A 属于正常结果' : ''"><span :class="getSharedClass(node.shared)"
-                                    x-text="node.shared || 'N/A'"></span></td>
-                            <td x-show="!config.fast_mode"><span :class="getRiskClass(node.bot)"
-                                    x-text="node.bot || 'N/A'"></span></td>
-                            <td x-text="`${node.type || '未检测'}|${node.native || '未检测'}`"></td>
+                            <td x-text="node.purity ?? '—'"></td>
+                            <td><span x-text="node.human || 'N/A'"></span> / <span :class="getRiskClass(node.bot)" x-text="node.bot || 'N/A'"></span></td>
                             <td>
-                                <span
-                                    :class="{'source-ping0': node.source === 'ping0', 'source-ippure': node.source === 'ippure'}"
-                                    x-text="node.source"></span>
+                                <span x-text="[node.type || '未检测',node.native || '未检测'].join(' / ')"></span>
+                                <small class="ip-version" x-show="node.report?.dnsbl" x-text="'DNSBL ' + (node.report?.dnsbl || '')"></small>
+                            </td>
+                            <td>
+                                <span x-text="node.source === 'xbuding' ? 'XBuding' : node.source === 'ippure' ? 'IPPure' : '—'"></span>
+                                <small class="ip-version" x-show="node.status?.includes('备用')">备用</small>
+                            </td>
+                            <td>
+                                <button class="small outline" x-show="ipVersion(node.ip)==='IPv4'" @click="reviewIpx(node)" title="浏览器向 ipx.al 查询此出口 IP 的健康报告">IPX</button>
                             </td>
                             <td>
                                 <button class="small outline" @click="startEdit(node)">✏️</button>
@@ -243,6 +252,29 @@
                 </tbody>
             </table></div>
         </section>
+
+        <dialog x-ref="ipxModal" @cancel.prevent="closeIpx()">
+            <article>
+                <header>
+                    <button aria-label="关闭复核报告" class="close" @click="closeIpx()"></button>
+                    <strong x-text="'IPX 健康报告 · ' + (ipx?.ip || '')"></strong>
+                </header>
+                <p x-show="ipx?.loading">正在查询此出口 IP…</p>
+                <p class="error-message" x-show="ipx?.error" x-text="ipx?.error"></p>
+                <template x-if="ipx?.score != null">
+                    <section>
+                        <h3 x-text="ipx.score + ' / 100 · ' + ipx.grade"></h3>
+                        <p x-text="ipx.type + ' / ' + ipx.native + ' · 类型上限 ' + ipx.ceiling + ' 分'"></p>
+                        <p x-text="ipx.location"></p>
+                        <p x-text="'ASN 人类流量 ' + ipx.human"></p>
+                        <p x-show="ipx.lowCoverage" class="status-warn">IPX 提示情报覆盖不足，请谨慎参考。</p>
+                        <ul><template x-for="(item, index) in ipx.items" :key="index"><li x-text="item"></li></template></ul>
+                    </section>
+                </template>
+                <small>健康分越高越好，受网络类型上限影响。此报告按已测 IP 查询，不参与风控排序和分组。</small>
+                <footer><a :href="'https://ipx.al/' + (ipx?.ip || '')" target="_blank" rel="noopener noreferrer">在 IPX 打开完整报告 ↗</a></footer>
+            </article>
+        </dialog>
 
         <!-- Export Modal -->
         <dialog x-ref="exportModal">
@@ -283,7 +315,7 @@
         </dialog>
     </main>
 
-    <script src="/static/js/app.js?v=20261211-original-subscription"></script>
+    <script src="/static/js/app.js?v=20261213-routed-dns"></script>
 </body>
 
 </html>
